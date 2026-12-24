@@ -33,11 +33,24 @@ export const rows = a => `<div class="list">${a.join('')}</div>`;
 export const row = (attrs, l, r = '') => `<button class="row" ${attrs}><span>${esc(l)}</span><i>${r}</i></button>`;
 export const msg = (kind, t) => `<div class="msg ${kind}" role="status">${esc(t)}</div>`;
 
-// Save a text file: PC (File System Access) picks a place, else a download.
+// PC file dialogs (File System Access). One id for every VibeCam dialog: Chrome reopens the folder used last.
+const FID = 'vibecam-files';
+const IMG = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+// accept string ('.dxf', 'image/*,.dxf', '.json,application/json') -> picker types
+export function fsTypes(accept) {
+  const t = String(accept || '').split(',').map(s => s.trim()).filter(Boolean), ex = t.filter(s => s.startsWith('.')), mi = t.filter(s => s.includes('/'));
+  const acc = {};
+  mi.forEach(m => { acc[m] = m.startsWith('image/') ? IMG : m === 'application/json' ? ['.json'] : []; });
+  const rest = ex.filter(e => !Object.values(acc).some(a => a.includes(e)));
+  if (rest.length) acc[rest.includes('.dxf') ? 'application/dxf' : 'application/octet-stream'] = rest;
+  return Object.keys(acc).length ? [{ description: 'Files', accept: acc }] : undefined;
+}
+// Save a text file: PC (File System Access) picks a place, starting in the last folder; else a download.
 export async function saveFile(name, text, type = 'text/plain') {
   if (window.showSaveFilePicker) {
     try {
-      const h = await showSaveFilePicker({ suggestedName: name });
+      const ext = (name.match(/\.[^.]+$/) || [''])[0], types = ext ? [{ description: ext.slice(1).toUpperCase() + ' file', accept: { [type]: [ext] } }] : undefined;
+      let h; try { h = await showSaveFilePicker({ id: FID, suggestedName: name, types }); } catch (e) { if (e.name !== 'TypeError') throw e; h = await showSaveFilePicker({ suggestedName: name }); }
       const w = await h.createWritable(); await w.write(text); await w.close(); return true;
     } catch (e) { if (e.name === 'AbortError') return false; }
   }
@@ -45,6 +58,13 @@ export async function saveFile(name, text, type = 'text/plain') {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000); return true;
 }
 export const readFile = (file, as = 'text') => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; as === 'url' ? r.readAsDataURL(file) : r.readAsText(file); });
-export function pickFile(accept, multiple = false) {
+// Pick files. PC with a mouse: the system file dialog (opens in the last folder used); phone, or no File System
+// Access: the browser's file input (upload).
+export async function pickFile(accept, multiple = false) {
+  const pc = window.showOpenFilePicker && window.matchMedia?.('(hover:hover) and (pointer:fine)').matches;
+  if (pc) {
+    try { const hs = await showOpenFilePicker({ id: FID, multiple, types: fsTypes(accept) }); return Promise.all(hs.map(h => h.getFile())); }
+    catch (e) { if (e.name === 'AbortError') return []; }
+  }
   return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...i.files]); i.click(); });
 }

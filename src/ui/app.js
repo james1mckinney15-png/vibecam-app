@@ -91,7 +91,7 @@ function draw() {
   THEME.content = S.mode ? MODES[S.mode].c : '#ffffff';
   if (!S.mode) {
     app.innerHTML = `<div class="start"><h1>VibeCam</h1>${Object.entries(MODES).reverse().map(([k, m]) => `<button data-mode="${k}" style="background:${m.c}">${m.n}</button>`).join('')}</div>`;
-    nav.innerHTML = ''; nav.style.display = 'none'; return save();
+    nav.innerHTML = ''; nav.style.display = 'none'; document.body.classList.remove('cadp'); return save();
   }
   nav.style.display = '';
   let h = (location.hash || '#home').slice(1);
@@ -99,7 +99,8 @@ function draw() {
   if (!tp && !ALLOW[S.mode].includes(h)) h = 'home';
   if (h === 'job' && !S.job) h = 'jobs';
   const tabs = TABS[S.mode], title = tp ? tp.n : TITLE[h] || tabs[h];
-  app.innerHTML = `<header><h1>${MODES[S.mode].n}</h1><button class="pill" data-act="switch">Switch</button></header><h2 class="pt">${esc(title)}</h2><main>${tp ? paths.tpHTML(tp.id) : V[h]()}</main>`;
+  const cad = h === 'print' || h === 'manual'; document.body.classList.toggle('cadp', cad);
+  app.innerHTML = `<header><h1>${MODES[S.mode].n}${cad ? ' · ' + esc(title) : ''}</h1><button class="pill" data-act="switch">Switch</button></header><h2 class="pt">${esc(title)}</h2><main>${tp ? paths.tpHTML(tp.id) : V[h]()}</main>`;
   if (h === 'print' || h === 'manual') grid.bind();
   const on = tp ? 'paths' : S.mode === 'mz' && /^job/.test(h) ? 'more' : PARENT[h] || h;
   nav.innerHTML = Object.entries(tabs).map(([r, l]) => `<button data-tab="${r}" class="${on === r ? 'on' : ''}">${l}</button>`).join('');
@@ -119,25 +120,33 @@ const buzz = () => { try { navigator.vibrate?.(8); } catch { /* no haptics */ } 
 // Sliding over a gap keeps the last tab; lifting well off the bar cancels.
 let TDN = null;
 const nv = $('#nav');
-const tabAt = x => { const r = TDN.rects; const i = r.findIndex(b => x >= b.left && x < b.right); return i < 0 ? (x < r[0].left ? 0 : x >= r[r.length - 1].right ? r.length - 1 : TDN.i) : i; };
+// Wide screens stack the tabs down the left side: then the slide runs on y and lifting well right of the bar cancels.
+const vert = r => r.length > 1 && r[1].top >= r[0].bottom - 1;
+const tabAt = (x, y) => {
+  const r = TDN.rects, v = vert(r), p = v ? y : x, lo = v ? 'top' : 'left', hi = v ? 'bottom' : 'right';
+  const i = r.findIndex(b => p >= b[lo] && p < b[hi]); return i < 0 ? (p < r[0][lo] ? 0 : p >= r[r.length - 1][hi] ? r.length - 1 : TDN.i) : i;
+};
 const tabHov = i => { if (i === TDN.i) return; TDN.i = i; TDN.bs.forEach((b, j) => b.classList.toggle('on', j === i)); };
-const offBar = y => { const r = nv.getBoundingClientRect(); return y < r.top - 40; };
+const offBar = (x, y) => { const r = nv.getBoundingClientRect(); return TDN && vert(TDN.rects) ? x > r.right + 40 : y < r.top - 40; };
 nv.addEventListener('pointerdown', e => {
   e.preventDefault();
   const hitB = e.target.closest?.('nav button'); if (!hitB) return;
   const bs = [...nv.querySelectorAll('button')]; if (!bs.length) return;
   nv.setPointerCapture?.(e.pointerId); TDN = { bs, rects: bs.map(b => b.getBoundingClientRect()), i: null }; tabHov(bs.indexOf(hitB));
 });
-nv.addEventListener('pointermove', e => { if (TDN) tabHov(tabAt(e.clientX)); });
-nv.addEventListener('pointerup', e => { if (!TDN) return; const r = TDN.bs[TDN.i]?.dataset.tab; TDN = null; if (!r || offBar(e.clientY)) return draw(); if (location.hash !== '#' + r) buzz(); go(r); });
+nv.addEventListener('pointermove', e => { if (TDN) tabHov(tabAt(e.clientX, e.clientY)); });
+nv.addEventListener('pointerup', e => { if (!TDN) return; const r = TDN.bs[TDN.i]?.dataset.tab, off = offBar(e.clientX, e.clientY); TDN = null; if (!r || off) return draw(); if (location.hash !== '#' + r) buzz(); go(r); });
 nv.addEventListener('pointercancel', () => { TDN = null; draw(); });
 
-const SEL = '[data-go],[data-mode],[data-act],[data-tab],[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-tp],[data-tv],[data-seg],[data-gen],[data-pickf],[data-tpl],[data-tpldel],[data-tact],[data-j],[data-jid],[data-pexp],[data-fdxf],[data-jpart],[data-jok],[data-ttype],[data-tool],[data-tdel],[data-cfg],[data-ai],[data-gsk],[data-gan]';
+const SEL = '[data-go],[data-mode],[data-act],[data-tab],[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-tp],[data-tv],[data-seg],[data-gen],[data-pickf],[data-tpl],[data-tpldel],[data-tact],[data-j],[data-jid],[data-pexp],[data-fdxf],[data-jpart],[data-jok],[data-ttype],[data-tool],[data-tdel],[data-cfg],[data-ai],[data-gsk],[data-gan],[data-gfly]';
+const GRID = '[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-gfly],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-gsk],[data-gan]';
 document.addEventListener('click', async e => {
   // Only real controls inside the app or the tab bar. <html> carries data-mode for theming, so without the
   // contains() check a tap on empty space matched [data-mode] there and ran "pick mode", which went Home.
   const b = e.target.closest(SEL); if (!b || !($('#app').contains(b) || $('#nav').contains(b))) return;
-  const d = b.dataset;
+  const d = b.dataset, was = grid.closeFly();
+  // A tap anywhere closes an open flyout; grid controls decide for themselves (toggles keep theirs open).
+  if (was && !b.matches(GRID)) { document.querySelectorAll('.fly').forEach(x => x.remove()); document.querySelectorAll('[data-gfly].on').forEach(x => x.classList.remove('on')); }
   try {
     if (d.tab) { if (e.detail === 0) go(d.tab); return; }
     if (d.mode) { S.mode = d.mode; buzz(); if (location.hash === '#home') { swap(); return scrollTo(0, 0); } return go('home'); }
@@ -149,9 +158,30 @@ document.addEventListener('click', async e => {
     if (d.ttype || d.tool || d.tdel !== undefined) return toolClick(d);
     if (d.j || d.jid || d.pexp !== undefined || d.fdxf !== undefined || d.jpart !== undefined || d.jok !== undefined)return await jobs.click(d);
     if (d.tp || d.tv || d.seg || d.gen || d.pickf || d.tpl !== undefined || d.tpldel !== undefined || d.tact) return await paths.click(d, b);
-    return grid.click(d);
+    return grid.click(d, was);
   } catch (err) { console.error(err); toast('Error: ' + err.message); }
 });
+
+// Name pop-up: a tap on an icon button shows its 1-2 word name for a moment (above it on a phone, beside the
+// left toolbar on a PC); a mouse shows it on hover too.
+const TIPEL = $('#tip'); let tipT = 0;
+const hideTip = () => { clearTimeout(tipT); TIPEL?.classList.remove('show'); };
+function showTip(text, r, side) {
+  if (!TIPEL || !text) return; TIPEL.textContent = text; TIPEL.classList.add('show');
+  const w = TIPEL.offsetWidth, h = TIPEL.offsetHeight, vw = document.documentElement.clientWidth;
+  let x, y;
+  if (side) { x = r.right + 8; y = r.top + r.height / 2 - h / 2; }
+  else { x = r.left + r.width / 2 - w / 2; y = r.top - h - 8; if (y < 4) y = r.bottom + 8; }
+  TIPEL.style.left = Math.max(4, Math.min(vw - w - 4, x)) + 'px'; TIPEL.style.top = Math.max(4, y) + 'px';
+  clearTimeout(tipT); tipT = setTimeout(hideTip, 1200);
+}
+const tipFor = b => { const r = b.getBoundingClientRect(), side = matchMedia('(min-width:900px)').matches && !!b.closest('.rail'); return [b.dataset.tip, r, side]; };
+document.addEventListener('click', e => {
+  hideTip(); const b = e.target.closest?.('[data-tip]'); if (!b || !$('#app').contains(b)) return;
+  const t = tipFor(b); setTimeout(() => showTip(...t), 0);
+}, { capture: true });
+document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const b = e.target.closest?.('[data-tip]'); if (b) showTip(...tipFor(b)); });
+document.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && e.target.closest?.('[data-tip]') && !e.relatedTarget?.closest?.('[data-tip]')) hideTip(); });
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.cfgn) { const v = parseInt(t.value); if (v > 0 && v < 100000) { cfg[t.dataset.cfgn] = v; saveCfg(); } return; }

@@ -44,3 +44,22 @@ export function dxfToEnts(dxf) {
   }
   return { ents, skipped, units: k === 1 ? 'in' : 'mm' };
 }
+
+// Grid entities -> DXF text (R12 ASCII, inches, $INSUNITS 1). Lines, circles, arcs, points.
+// Layers: part -> PART, tp -> PATH, stock -> STOCK. Arcs are written counterclockwise in degrees.
+const LAYER = { part: 'PART', tp: 'PATH', stock: 'STOCK' };
+const n6 = v => String(+(+v).toFixed(6));
+const deg = r => { let d = r * 180 / Math.PI % 360; if (d < 0) d += 360; return n6(d); };
+export function entsToDxf(ents) {
+  const o = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '1', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES'];
+  const xy = (p, z, b = 10) => [String(b), n6(p[0]), String(b + 10), n6(p[1]), String(b + 20), n6(z || 0)];
+  for (const e of ents) {
+    const L = ['8', LAYER[e.layer] || 'PART'];
+    if (e.t === 'line') o.push('0', 'LINE', ...L, ...xy(e.a, e.z), ...xy(e.b, e.z, 11));
+    else if (e.t === 'circ') o.push('0', 'CIRCLE', ...L, ...xy(e.c, e.z), '40', n6(e.r));
+    else if (e.t === 'arc') { const s = e.sw < 0 ? e.a0 + e.sw : e.a0, f = e.sw < 0 ? e.a0 : e.a0 + e.sw; o.push('0', 'ARC', ...L, ...xy(e.c, e.z), '40', n6(e.r), '50', deg(s), '51', deg(f)); }
+    else if (e.t === 'pt') o.push('0', 'POINT', ...L, ...xy(e.p, e.z));
+  }
+  o.push('0', 'ENDSEC', '0', 'EOF');
+  return o.join('\r\n') + '\r\n';
+}

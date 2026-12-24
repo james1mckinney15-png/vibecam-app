@@ -1,5 +1,6 @@
 // Drawing grid (Print and Draw), work offsets, X direction dial, setup sheet, DXF import.
-import { S, $, esc, fx, toast, render, go, save, readFile, pickFile, msg } from './util.js';
+import { S, $, esc, fx, toast, render, go, save, readFile, pickFile, saveFile, msg } from './util.js';
+import { ic, ib } from './icons.js';
 import { snap as coreSnap, circ3, hit, corner, mirrorX, rotateE, copyE, offsetE, analyze, ends, dist, r4, AP, rotP, mapE, chainOf, isPart, clone, sample } from '../core/geom.js';
 import { OFFN, setZero as coreSetZero, typedZero, dialSnap, toLocal } from '../core/offsets.js';
 import { trimLine, moveE } from '../core/edit.js';
@@ -8,7 +9,7 @@ import { hasAI } from './ai.js';
 import { geoOf, fitsFor, TN } from '../core/toolpaths.js';
 import { KINDS, DEF, AN_L, ANGF, INTF, build, anchorAt, preview, groupOf, regroup, newId, entBox } from '../core/shapes.js';
 
-const W = 360, HH = 300, GSI = [0.0625, 0.125, 0.25, 0.5, 1], GSM = [0.5, 1, 2.5, 5, 10].map(v => v / 25.4);
+let W = 360, HH = 300; const GSI = [0.0625, 0.125, 0.25, 0.5, 1], GSM = [0.5, 1, 2.5, 5, 10].map(v => v / 25.4);
 const g = () => S.g;
 const Z = () => { const o = g().offs[g().oc]; return o ? o.p : [0, 0]; };
 const axisOf = l => /^C?X/.test(l) ? 0 : /^C?Y/.test(l) ? 1 : -1;
@@ -191,7 +192,7 @@ export function panel() {
   const flds = sh ? shapeFields(sh, 'data-gsa', true) + `<label>Origin<select data-gsa="an">${KINDS[sh.k].an.map(a => `<option value="${a}"${a === sh.an ? ' selected' : ''}>${AN_L[a]}</option>`).join('')}</select></label>`
     : EF[e.t].map((f, j) => `<label>${f[0]}<input data-ge="${j}" inputmode="decimal" value="${efv(f)}"></label>`).join('');
   const hs = [['fillet', 'Fillet'], ['chamfer', 'Chamfer'], ['offset', 'Offset'], ['trim', 'Trim'], ['move', 'Move'], ['mirror', 'Mirror'], ['rotate', 'Rotate'], ['copy', 'Copy'], ...(sh ? [['explode', 'Break']] : [])];
-  el.innerHTML = `<div class="grp"><div class="ghd"><b>${sh ? KINDS[sh.k].l : TL[e.t]}${isPart(e) ? '' : e.layer === 'stock' ? ' · Stock' : ' · Path'}</b><span>${geo && isPart(e) ? `<span class="tag in">${TN[geo.type]}</span>` : ''}<button class="chip" data-gh="del">Delete</button></span></div>
+  el.innerHTML = `<div class="grp"><div class="ghd"><b>${sh ? KINDS[sh.k].l : TL[e.t]}${isPart(e) ? '' : e.layer === 'stock' ? ' · Stock' : ' · Path'}</b><span>${geo && isPart(e) ? `<span class="tag in">${TN[geo.type]}</span>` : ''}<button class="chip" data-gh="del">Delete</button><button class="ib sm0" data-gact="desel" data-tip="Close" aria-label="Close">${ic('close')}</button></span></div>
   <div class="gf">${flds}</div><div class="gerr" id="gerr" role="status"></div>
   <div class="chips gh">${hs.map(([k, l]) => `<button class="chip" data-gh="${k}">${l}</button>`).join('')}</div>
   <div class="gf"><label>Size<input data-gv="size" inputmode="decimal" value="${esc(G.size)}"></label><label>Angle<input data-gv="ang" inputmode="decimal" value="${esc(G.ang)}"></label></div>
@@ -216,8 +217,30 @@ function typed() {
   if (G.tool === 'sel') return toast('Pick a tool');
   place(p);
 }
+let ro = null;
+// The drawing fills its box: one SVG unit = one screen pixel, re-measured when the box changes size.
+function sizeTo(s) {
+  const r = s.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
+  if (w < 60 || h < 60 || (w === W && h === HH)) return false;
+  W = w; HH = h; s.setAttribute('viewBox', `0 0 ${W} ${HH}`); return true;
+}
+// Keep an open flyout fully on screen.
+function clampFly() {
+  const f = document.querySelector('.fly'); if (!f) return;
+  const r = f.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = innerHeight;
+  if (r.right > vw - 4) f.style.left = (f.offsetLeft - (r.right - vw + 4)) + 'px';
+  if (r.left < 4) f.style.left = (f.offsetLeft + 4 - r.left) + 'px';
+  const top = t => { f.style.bottom = 'auto'; f.style.top = t + 'px'; };
+  if (r.bottom > vh - 4) top(f.offsetTop - (r.bottom - vh + 4));
+  if (r.top < 4) top(f.offsetTop + 4 - r.top);
+}
+const shutFly = () => { if (!fly) return; fly = null; document.querySelectorAll('.fly').forEach(e => e.remove()); document.querySelectorAll('.ib.ibg[data-gfly].on').forEach(e => e.classList.remove('on')); };
+if (typeof window !== 'undefined') window.__vcv = () => ({ W, HH, view: { ...g().view } }); // test hook: screen <-> drawing mapping
 export function bind() {
   const s = $('#gsvg'); if (!s) return; const P = new Map(); let st = null, moved = false, pin = null;
+  if (sizeTo(s)) s.innerHTML = svgInner();
+  ro?.disconnect(); ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { if (s.isConnected && sizeTo(s)) s.innerHTML = svgInner(); }) : null; ro?.observe(s);
+  clampFly();
   const loc = e => { const r = s.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * HH / r.height]; };
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], G = g();
   // One finger or left mouse: pan (or drag a selection window in Window mode). Two fingers: pinch zoom and pan. Middle mouse always pans.
@@ -252,6 +275,9 @@ export function bind() {
 // Window modes), a tap on something picked drops it, a tap on nothing clears. Fingers get a wider hit zone.
 function tap(w, ptype = 'mouse') {
   const G = g(); eatClick(); // the panel can grow or shrink under the finger; the click that follows must not land on a button
+  // A tap off an open flyout closes it. The Select modes flyout also lets the tap select (harmless, saves a tap);
+  // any other flyout eats the tap so nothing gets drawn by accident.
+  if (fly) { const f = fly; shutFly(); if (f !== 'sel') return; }
 
   if (S.pickFor) return pickDone(snap(w, true));
   if (G.opick) { const p = snap(w, true); return setZero(p, snapKind); }
@@ -287,25 +313,72 @@ function pickDone(p) {
   S.pickFor = null; toast(`${fx(L[0])}, ${fx(L[1])}`); go('tp-' + pf.tp);
 }
 
+// ---------- Draw / Print screen: canvas, icon toolbar, flyouts, docked panels ----------
+// Every option sits on screen: the toolbar holds every tool and action (grouped ones open a flyout of
+// choices), the drawing fills the rest. Phone: toolbar along the bottom (thumb side). Wide screens: toolbar
+// down the left, canvas in the middle, job, entry and properties docked on the right.
+let fly = null;
+const FLY_KEEP = d => d.gs !== undefined || d.gact === 'grid'; // on/off toggles keep their flyout open
+const fi = (k, a, l, on = false) => `<button class="fi${on ? ' on' : ''}" ${a}>${ic(k)}<span>${l}</span></button>`;
+const fw = (name, btn, items) => `<span class="fw">${btn}${fly === name ? `<div class="fly" role="menu" aria-label="${name}">${items}</div>` : ''}</span>`;
+const LAY = [['part', 'Part', 'part'], ['tp', 'Path', 'path'], ['stock', 'Stock', 'stock']];
+const HAS_FS = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+// File items: DXF in and out, job files, the PC jobs folder.
+function fileItems() {
+  const j = S.job;
+  return fi('dxf', 'data-gact="dxf"', 'DXF in') + fi('dxfout', 'data-gact="dxfout"', 'DXF out')
+    + (j ? fi('save', 'data-j="savedraw"', 'Save to job') + fi('dxfout', 'data-j="export"', 'Job file out') : '')
+    + fi('open', 'data-j="import"', 'Job file in') + (HAS_FS ? fi('sync', 'data-j="sync"', 'Jobs folder') : '');
+}
+function railHTML(kind) {
+  const G = g(), on = q => G.shp ? q === 'shape' : G.tool === q, sm = G.smode || 'chain';
+  const off = ib('off', 'data-gact="off"', 'Offset ' + G.offs[G.oc].n, G.opanel);
+  const more = (x = '') => fw('more', ib('more', 'data-gfly="more"', 'More', fly === 'more', true), x + fileItems() + fi('setup', 'data-go="setup"', 'Setup'));
+  if (S.pickFor) return ib('fit', 'data-gact="fit"', 'Fit') + ib('close', 'data-gact="unpick"', 'Cancel');
+  if (kind === 'print') return ib('dxf', 'data-gact="dxf"', 'DXF in') + (hasAI() ? ib('ai', 'data-ai="read"', 'AI read') : '') + ib('draw', 'data-go="manual"', 'Draw')
+    + ib('fit', 'data-gact="fit"', 'Fit') + off + ib('setup', 'data-go="setup"', 'Setup') + ib('', 'data-gact="unit"', 'Units', false, false, G.u === 'mm' ? 'mm' : 'in') + more();
+  const lay = LAY.find(l => l[0] === G.layer) || LAY[0];
+  return fw('sel', ib('sel', 'data-gt="sel"', 'Select', on('sel'), true), [['one', 'One'], ['chain', 'Chain'], ['win', 'Window']].map(([q, l]) => fi(q, `data-gact="sm-${q}"`, l, sm === q)).join(''))
+    + ib('shape', 'data-gt="shape"', 'Shape', on('shape'), true)
+    + [['line', 'Line'], ['arc', 'Arc'], ['circ', 'Circle'], ['pt', 'Point'], ['pat', 'Pattern']].map(([q, l]) => ib(q, `data-gt="${q}"`, l, on(q))).join('')
+    + fw('layer', ib(lay[2], 'data-gfly="layer"', 'Layer ' + lay[1], fly === 'layer', true), LAY.map(([q, l, i]) => fi(i, `data-glay="${q}"`, l, G.layer === q)).join(''))
+    + fw('snap', ib('snap', 'data-gfly="snap"', 'Snaps', fly === 'snap', true), fi('grid', 'data-gact="grid"', 'Grid ' + dv(G.gs)) + [['grid', 'Snap grid', 'grid'], ['ends', 'Ends', 'ends'], ['mid', 'Mids', 'mid'], ['cen', 'Centers', 'cen']].map(([q, l, i]) => fi(i, `data-gs="${q}"`, l, !!G.snap[q])).join(''))
+    + ib('', 'data-gact="unit"', 'Units', false, false, G.u === 'mm' ? 'mm' : 'in') + off
+    + ib('undo', 'data-gact="undo"', 'Undo') + ib('redo', 'data-gact="redo"', 'Redo') + ib('end', 'data-gact="end"', 'End') + ib('check', 'data-gact="check"', 'Check')
+    + more(fi('clear', 'data-gact="clear"', 'Clear'));
+}
+// Job panel (docked on wide screens; on a phone the same actions sit under More).
+function jobPanel() {
+  const j = S.job;
+  return `<div class="jobp">${j ? `<div class="ghd"><b>${esc(j.part)}</b><i class="sm">Rev ${esc(j.rev || '-')}</i></div><div class="chips"><button class="chip" data-j="savedraw">Save to job</button><button class="chip" data-go="job">Job</button><button class="chip" data-j="export">Job file out</button></div>`
+    : `<div class="ghd"><b>No job open</b></div><div class="chips"><button class="chip" data-go="jobs">Jobs</button><button class="chip" data-j="import">Job file in</button></div>`}</div>`;
+}
+function tagText(kind) {
+  const G = g(), k = G.sk || 'rect';
+  if (S.pickFor) return 'Pick ' + esc(S.pickFor.label);
+  if (kind === 'print') return '';
+  const ly = G.layer !== 'part' ? ' · ' + (LAY.find(l => l[0] === G.layer) || LAY[0])[1] : '';
+  return (G.tool === 'shape' ? `${KINDS[k].l} · ${AN_L[shd(k).an]}` : G.tool === 'sel' ? { one: 'One', chain: 'Chain', win: 'Window' }[G.smode || 'chain'] : TL[G.tool] || (G.tool === 'pat' ? 'Pattern' : '')) + ly;
+}
 export function gridHTML(kind) {
-  const G = g(), tl = [['sel', 'Select'], ['shape', 'Shape'], ['line', 'Line'], ['arc', 'Arc'], ['circ', 'Circle'], ['pt', 'Point'], ['pat', 'Pattern']];
-  if (G.snap.mid === undefined) G.snap.mid = true;
-  const sm = G.smode || 'chain', k = G.sk || 'rect';
-  const mode = kind === 'print' || S.pickFor ? '' : G.tool === 'sel' ? `<div class="chips"><div class="seg sm">${[['one', 'One'], ['chain', 'Chain'], ['win', 'Window']].map(([q, l]) => `<button data-gact="sm-${q}" class="${sm === q ? 'on' : ''}">${l}</button>`).join('')}</div></div>`
-    : G.tool === 'shape' && !G.shp ? `<div class="chips"><span class="tag in">${KINDS[k].l} · ${AN_L[shd(k).an]}</span></div>` : '';
-  const top = S.pickFor ? `<div class="chips"><span class="tag in">Pick ${esc(S.pickFor.label)}</span><button class="chip" data-gact="unpick">Cancel</button></div>`
-    : kind === 'print' ? `<div class="chips"><button class="chip" data-gact="dxf">DXF</button>${hasAI() ? '<button class="chip" data-ai="read">AI read</button>' : ''}<button class="chip" data-go="manual">Draw</button><button class="chip" data-gact="fit">Fit</button></div>`
-      : `<div class="chips"><div class="seg lay"><button data-glay="part" class="${G.layer === 'part' ? 'on' : ''}">Part</button><button data-glay="tp" class="${G.layer === 'tp' ? 'on' : ''}">Path</button><button data-glay="stock" class="${G.layer === 'stock' ? 'on' : ''}">Stock</button></div></div><div class="chips gtools">${tl.map(([q, l]) => `<button class="chip${(G.shp ? q === 'shape' : G.tool === q) ? ' on' : ''}" data-gt="${q}">${l}</button>`).join('')}</div>${mode}`;
-  const tools = kind === 'print' || S.pickFor ? '' : `<div class="chips"><button class="chip" data-gact="grid">Grid ${dv(G.gs)}</button>${[['grid', 'Snap grid'], ['ends', 'Ends'], ['mid', 'Mids'], ['cen', 'Centers']].map(([q, l]) => `<button class="chip${G.snap[q] ? ' on' : ''}" data-gs="${q}">${l}</button>`).join('')}<button class="chip" data-gact="unit">${G.u === 'mm' ? 'mm' : 'in'}</button></div>
-  <div class="chips"><button class="chip" data-gact="end">End</button><button class="chip" data-gact="undo">Undo</button><button class="chip" data-gact="redo">Redo</button><button class="chip" data-gact="clear">Clear</button><button class="chip" data-gact="check">Check</button><button class="chip" data-gact="dxf">DXF</button></div>`;
-  return `${top}${G.shp && kind !== 'print' && !S.pickFor ? sheetHTML() : ''}
-  <div class="gwrap"><svg id="gsvg" class="draw grid" viewBox="0 0 ${W} ${HH}" role="img" aria-label="Drawing">${svgInner()}</svg>
-  <div class="gzoom"><button data-gz="in" aria-label="Zoom in">+</button><button data-gz="out" aria-label="Zoom out">&minus;</button><button data-gz="fit">Fit</button></div><span class="gread" id="gread">X ${dv(G.ref[0] - Z()[0])} Y ${dv(G.ref[1] - Z()[1])}</span></div>
+  const G = g(); if (G.snap.mid === undefined) G.snap.mid = true;
+  return `<div class="cad${kind === 'print' ? ' prt' : ''}">
+  <div class="cv"><svg id="gsvg" class="grid" viewBox="0 0 ${W} ${HH}" role="img" aria-label="Drawing">${svgInner()}</svg>
+  <span class="gtag" id="gtag">${tagText(kind)}</span>
+  <div class="gzoom"><button data-gz="in" data-tip="Zoom in" aria-label="Zoom in">${ic('zin')}</button><button data-gz="out" data-tip="Zoom out" aria-label="Zoom out">${ic('zout')}</button><button data-gz="fit" data-tip="Fit" aria-label="Fit">${ic('fit')}</button></div>
+  <span class="gread" id="gread">X ${dv(G.ref[0] - Z()[0])} Y ${dv(G.ref[1] - Z()[1])}</span><div id="gmsg" class="gmsg">${G.res || ''}</div></div>
+  <div class="rail" id="grail" role="toolbar" aria-label="Tools">${railHTML(kind)}</div>
   <div class="gentry"><div class="seg"><button data-gabs="1" class="${G.abs ? 'on' : ''}">Abs</button><button data-gabs="0" class="${G.abs ? '' : 'on'}">Inc</button></div>
   <input id="gx" placeholder="X" inputmode="decimal" aria-label="X"><input id="gy" placeholder="Y" inputmode="decimal" aria-label="Y">${G.tool === 'pat' && kind !== 'print' ? `<input id="gcnt" data-gv="cnt" inputmode="numeric" aria-label="Count" value="${esc(G.cnt)}">` : '<span></span>'}<button class="chip on" data-gact="add">Add</button></div>
-  ${tools}
-  <div class="chips"><button class="chip${G.opanel ? ' on' : ''}" data-gact="off">Offset ${G.offs[G.oc].n}</button><button class="chip" data-go="setup">Setup</button></div>${offHTML()}
-  <div id="gpanel"></div><div id="gmsg">${G.res || ''}</div>`;
+  ${jobPanel()}<div class="dock" id="gdock">${offHTML()}<div id="gpanel"></div></div></div>
+  ${G.shp && kind !== 'print' && !S.pickFor ? sheetHTML() : ''}`;
+}
+// DXF out: every drawn line, arc, circle and point (not toolpath pick marks), in inches.
+async function exportDxf() {
+  const { entsToDxf } = await import('../core/dxf.js'), es = g().ents.filter(e => !e.for);
+  if (!es.length) return toast('Nothing drawn');
+  const name = ((S.job?.part || 'drawing').replace(/[^\w.-]+/g, '_')) + '.dxf';
+  if (await saveFile(name, entsToDxf(es), 'application/dxf')) toast('DXF saved');
 }
 
 export function addEnts(ents) { push(); g().ents.push(...ents); fit(); save(); }
@@ -330,8 +403,16 @@ async function importDxf() {
   render();
 }
 
-export function click(d) {
+// Any app click closes an open flyout; grid clicks get the old value so a toggle can keep it open.
+export const closeFly = () => { const w = fly; fly = null; return w; };
+export function click(d, was = closeFly()) {
   const G = g();
+  fly = FLY_KEEP(d) ? was : null;
+  if (d.gfly) { fly = was === d.gfly ? null : d.gfly; return render(); }
+  if (d.gt === 'sel') { G.tool = 'sel'; G.shp = null; G.pend = []; G.last = null; G.start = null; fly = was === 'sel' ? null : 'sel'; return render(); }
+  if (d.gact === 'desel') { G.pick = []; panel(); return draw(); }
+  if (d.gact === 'dxfout') { render(); return exportDxf(); }
+  if (was && !fly) { document.querySelectorAll('.fly').forEach(e => e.remove()); document.querySelectorAll('[data-gfly].on').forEach(e => e.classList.remove('on')); }
   if (d.oc !== undefined || d.om || d.oact) return oClick(d);
   if (d.sact || d.sdel !== undefined || d.sop !== undefined) return sClick(d);
   if (d.glay) { G.layer = d.glay; if (G.tool === 'sel') G.tool = 'pt'; return render(); }
@@ -388,10 +469,28 @@ export const focusEdit = t => (t.dataset?.ge !== undefined || t.dataset?.gsa !==
 export function key(e) {
   if (!$('#gsvg') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable) return false;
   const G = g(), c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-  if (e.key === 'Escape' && G.shp) { G.shp = null; render(); return true; }
+  if (e.key === 'Escape') {
+    if (fly) { shutFly(); return true; }
+    if (G.shp) { G.shp = null; render(); return true; }
+    if (G.pick.length) { click({ gact: 'desel' }); return true; }
+    return false;
+  }
   if ((e.key === 'Delete' || e.key === 'Backspace') && G.pick.length && !c) { helper('del'); return true; }
   if (c && k === 'z' && !e.shiftKey) { click({ gact: 'undo' }); return true; }
   if (c && (k === 'y' || (k === 'z' && e.shiftKey))) { click({ gact: 'redo' }); return true; }
+  if (c && k === 'o' && !e.shiftKey) { click({ gact: 'dxf' }); return true; }
+  if (c && k === 's' && !e.shiftKey) { if (S.job) import('./jobs.js').then(m => m.click({ j: 'savedraw' })); else click({ gact: 'dxfout' }); return true; }
+  if (c || e.altKey || e.repeat) return false;
+  const print = !!$('.cad.prt');
+  if (k === 'f') { click({ gact: 'fit' }); return true; }
+  if (e.key === '+' || e.key === '=') { click({ gz: 'in' }); return true; }
+  if (e.key === '-' || e.key === '_') { click({ gz: 'out' }); return true; }
+  if (print || S.pickFor) return false;
+  const T = { s: 'sel', l: 'line', a: 'arc', c: 'circ', p: 'pt', t: 'pat' };
+  if (k === 's') { closeFly(); Object.assign(G, { tool: 'sel', shp: null, pend: [], last: null, start: null }); render(); return true; }
+  if (T[k]) { click({ gt: T[k] }); return true; }
+  if (k === 'r') { click({ gt: 'shape' }); return true; }
+  if (k === 'e') { click({ gact: 'end' }); return true; }
   return false;
 }
 
@@ -418,7 +517,7 @@ function bindDial(s) {
 function setAng(a) { const G = g(), o = G.offs[G.oc]; if (!o) return; o.ang = dialSnap(a); const d = $('#dial'); if (d) d.innerHTML = dialSVG(o.ang); const i = $('#oang'); if (i && document.activeElement !== i) i.value = o.ang.toFixed(1); const s = $('#gsvg'); if (s) s.innerHTML = svgInner(); save(); }
 function offHTML() {
   const G = g(), o = G.offs[G.oc]; if (!G.opanel) return '';
-  return `<div class="grp"><div class="chips op">${G.offs.map((x, i) => `<button class="chip${i === G.oc ? ' on' : ''}" data-oc="${i}">${x.n}</button>`).join('')}</div>
+  return `<div class="grp"><div class="ghd"><b>Work offset</b><button class="ib sm0" data-gact="off" data-tip="Close" aria-label="Close">${ic('close')}</button></div><div class="chips op">${G.offs.map((x, i) => `<button class="chip${i === G.oc ? ' on' : ''}" data-oc="${i}">${x.n}</button>`).join('')}</div>
   <div class="seg" style="margin:8px 0"><button data-om="new" class="${G.omode === 'new' ? 'on' : ''}">New</button><button data-om="chg" class="${G.omode === 'chg' ? 'on' : ''}">Change</button></div>
   ${G.omode ? `${G.omode === 'new' ? `<div class="fl"><label for="onew">Name</label><select id="onew" data-gv="onew">${OFFN.map(n => `<option${n === G.onew ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
   <div class="gentry" style="padding:4px 0"><button class="chip${G.opick ? ' on' : ''}" data-oact="tap">Tap zero</button><input id="ox" placeholder="X" inputmode="decimal" aria-label="Zero X"><input id="oy" placeholder="Y" inputmode="decimal" aria-label="Zero Y"><span></span><button class="chip" data-oact="set">Set</button></div>` : ''}

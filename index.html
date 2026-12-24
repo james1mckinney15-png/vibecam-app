@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#3b3f46">
-<meta name="app-version" content="vibecam-v9">
+<meta name="app-version" content="vibecam-v13">
 <title>VibeCam</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -11,7 +11,7 @@
 <link rel="preload" href="fonts/figtree-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/figtree-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/figtree-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="src/ui/util.js"><link rel="modulepreload" href="src/ui/grid.js"><link rel="modulepreload" href="src/ui/paths.js"><link rel="modulepreload" href="src/ui/jobs.js"><link rel="modulepreload" href="src/ui/ai.js">
+<link rel="modulepreload" href="src/ui/util.js"><link rel="modulepreload" href="src/ui/grid.js"><link rel="modulepreload" href="src/ui/icons.js"><link rel="modulepreload" href="src/ui/paths.js"><link rel="modulepreload" href="src/ui/jobs.js"><link rel="modulepreload" href="src/ui/ai.js">
 <link rel="modulepreload" href="src/core/geom.js"><link rel="modulepreload" href="src/core/shapes.js"><link rel="modulepreload" href="src/core/haas.js"><link rel="modulepreload" href="src/core/toolpaths.js"><link rel="modulepreload" href="src/core/pocket.js"><link rel="modulepreload" href="src/core/macrosim.js">
 <style>
 @font-face{font-family:Figtree;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/figtree-latin-400-normal.woff2) format('woff2')}
@@ -119,8 +119,60 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--side);box-s
 .enter{animation:pg-in .18s cubic-bezier(.2,.8,.2,1) both}
 @keyframes pg-in{from{opacity:0;transform:translateY(10px)}}
 @media(prefers-reduced-motion:reduce){.enter{animation:none}}
+/* Draw and Print: the page is the drawing. Canvas fills the screen, icon toolbar on the thumb side, no page scroll. */
+body.cadp #app{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-bottom:calc(64px + env(safe-area-inset-bottom));min-height:0;overflow:hidden}
+body.cadp #app>main{flex:1;min-height:0;display:flex;flex-direction:column}
+body.cadp #app>.pt{display:none}
+body.cadp header{padding:8px 14px;padding-top:max(8px,env(safe-area-inset-top))}body.cadp header h1{font-size:20px}body.cadp .pill{min-height:36px;padding:6px 12px}
+body.cadp .toast{bottom:auto;top:64px}
+.cad{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:"cv" "rail" "ent";position:relative}
+.cv{grid-area:cv;position:relative;min-height:0;background:#fafbfc;border-bottom:1px solid var(--line);overflow:hidden}
+#gsvg{display:block;width:100%;height:100%}
+.gtag{position:absolute;top:8px;left:64px;background:var(--hi);color:#000;font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;pointer-events:none}.gtag:empty{display:none}
+.cv .gzoom{top:8px;right:8px}.gzoom button{display:grid;place-items:center}.gzoom .ic{width:20px;height:20px}
+.cv .gread{left:10px;bottom:6px;pointer-events:none}
+.gmsg{position:absolute;top:40px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 130px)}.gmsg .msg{margin:0;padding:8px 12px;font-size:14px}
+.rail{grid-area:rail;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;padding:6px 8px;background:var(--bg);border-bottom:1px solid var(--line);user-select:none;-webkit-user-select:none}
+.cad .gentry{grid-area:ent;padding:6px 8px;background:var(--bg)}.cad .gentry input{min-height:40px}.cad .gentry .chip{min-height:40px}
+.fw{position:relative;display:grid}
+.ib{position:relative;display:grid;place-items:center;min-height:44px;min-width:0;border-radius:10px;color:var(--ink);transition:background .08s,transform .08s}
+.ib .ic{width:22px;height:22px}.ib .ict{font-size:14px;font-weight:800}
+.ib:active{transform:scale(.94);background:#dcdfe4}.ib.on{background:var(--blue);color:#fff}
+.ib.ibg::after{content:'';position:absolute;right:4px;bottom:4px;border:4px solid transparent;border-right-color:currentColor;border-bottom-color:currentColor;opacity:.6}
+.ib.sm0{min-height:32px;width:32px;border-radius:8px}.ib.sm0 .ic{width:18px;height:18px}
+.ghd .ib.sm0{margin-left:6px}.ghd>span{display:flex;align-items:center;gap:6px}
+.fly{position:absolute;bottom:calc(100% + 6px);left:0;z-index:30;display:flex;flex-direction:column;gap:2px;min-width:170px;padding:6px;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 22px #0003;animation:fly-in .12s ease-out}
+@keyframes fly-in{from{opacity:0;transform:translateY(6px)}}
+.fi{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:8px;text-align:start;font-size:15px;font-weight:600;white-space:nowrap}
+.fi .ic{width:20px;height:20px;flex:none}.fi.on{background:var(--zone)}.fi.on::after{content:'\2713';margin-left:auto;padding-left:12px;font-weight:800}
+.fi:active{background:#dcdfe4}
+.jobp{display:none}
+.dock{grid-area:cv;align-self:end;z-index:5;max-height:58%;overflow:auto;overscroll-behavior:contain;background:var(--bg);border-radius:14px 14px 0 0;box-shadow:0 -4px 16px #0002}
+.dock:not(:has(.grp)){display:none}#gpanel:empty{display:none}
+.dock .grp{margin:8px;border:0;padding:4px 8px}.dock .chips{padding:6px 0 0}.dock #dial{width:min(170px,46vw)}
+#tip{position:fixed;z-index:40;background:var(--ink);color:#fff;font-size:13px;font-weight:700;padding:5px 10px;border-radius:8px;pointer-events:none;white-space:nowrap;opacity:0;transition:opacity .12s}#tip.show{opacity:1}
+@media(hover:hover){.ib:not(.on):hover,.fi:hover{background:#e4e7eb}}
+/* Wide screens (PC): tabs down the left, toolbar left, canvas middle, job, entry and properties docked right. */
+@media(min-width:900px){
+  nav{top:0;bottom:0;right:auto;width:200px;max-width:none;margin:0;flex-direction:column;justify-content:flex-start;padding:16px 12px;border-top:0;border-right:1px solid var(--line)}
+  nav button{flex:none;min-height:48px;font-size:15px;text-align:start;padding:0 14px}nav button.on{flex-grow:0;font-size:16px}
+  #app{margin-left:200px;max-width:none;padding-bottom:24px}
+  #app>main,#app>.pt{max-width:880px}.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+  body.cadp #app{padding-bottom:0}body.cadp #app>main{max-width:none}
+  body.cadp .toast{top:auto;bottom:24px;left:calc(50% + 100px)}
+  .toast{left:calc(50% + 100px)}
+  .cad{grid-template-columns:auto minmax(0,1fr) 340px;grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"rail cv jobp" "rail cv ent" "rail cv dock"}
+  .cv{border-bottom:0;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+  .rail{grid-template-columns:repeat(2,48px);align-content:start;padding:8px;border-bottom:0;overflow:visible}
+  .fly{bottom:auto;top:0;left:calc(100% + 8px)}
+  .jobp{display:block;grid-area:jobp;padding:6px 12px 0}.jobp .chips{padding:4px 0 8px}
+  .cad .gentry{padding:8px 12px;border-bottom:1px solid var(--line)}
+  .dock{grid-area:dock;align-self:stretch;max-height:none;border-radius:0;box-shadow:none;display:block}
+  .dock:not(:has(.grp)){display:block}.dock #dial{width:200px}
+  .sheet{left:calc(200px + 130px);right:auto;bottom:auto;top:80px;width:400px;max-height:calc(100vh - 100px);border-radius:14px;padding:12px 0 16px}
+}
 </style></head><body>
-<div id="app"></div><nav id="nav"></nav><div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="app"></div><nav id="nav"></nav><div class="toast" id="toast" role="status" aria-live="polite"></div><div id="tip" role="tooltip"></div>
 <script src="ver.js"></script>
 <script src="vendor/dxf-parser.js"></script>
 <script type="module" src="src/ui/app.js"></script>
