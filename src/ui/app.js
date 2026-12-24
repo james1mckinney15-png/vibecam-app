@@ -1,0 +1,154 @@
+// VibeCad app shell: start screen, modes, routes, tabs, events.
+import { S, cfg, saveCfg, $, esc, fx, toast, load, save, setRender, render, go, rows, row, msg } from './util.js';
+import * as grid from './grid.js';
+import * as paths from './paths.js';
+import * as jobs from './jobs.js';
+import * as ai from './ai.js';
+import { TP } from '../core/toolpaths.js';
+import { DRILLS } from '../core/haas.js';
+
+const MODES = { mac: { n: 'Macros', c: '#c8102e' }, mz: { n: 'Mazatrol', c: '#c95300' } };
+const TABS = {
+  mac: { home: 'Home', print: 'Print', paths: 'Toolpaths', jobs: 'Jobs', more: 'More' },
+  mz: { home: 'Home', print: 'Print', units: 'Units', progs: 'Programs', more: 'More' },
+};
+const PARENT = { manual: 'print', setup: 'print', pick: 'print', tpl: 'paths', job: 'jobs', jobnew: 'jobs', tools: 'more', settings: 'more', finders: 'more', airead: 'print' };
+const TITLE = { manual: 'Draw', setup: 'Setup', pick: 'Toolpaths for shape', tpl: 'Templates', job: 'Job', jobnew: 'New project', tools: 'Tools', settings: 'Settings', finders: 'Finders', jobs: 'Jobs', airead: 'AI read' };
+const ALLOW = {
+  mac: ['home', 'print', 'manual', 'setup', 'pick', 'paths', 'tpl', 'jobs', 'job', 'jobnew', 'more', 'tools', 'settings', 'finders', 'airead'],
+  mz: ['home', 'print', 'manual', 'setup', 'units', 'progs', 'more', 'jobs', 'job', 'jobnew', 'tools', 'settings', 'airead'],
+};
+
+// ---------- tools ----------
+const frac = (a, b, s) => { const r = []; for (let v = a; v <= b + 1e-9; v += s) r.push(v); return r; };
+const fname = v => { for (const d of [2, 4, 8, 16, 32, 64]) if (Math.abs(v * d - Math.round(v * d)) < 1e-9) { const n = Math.round(v * d), w = Math.floor(n / d), m = n % d; return (w ? w + (m ? '-' : '') : '') + (m ? `${m}/${d}` : ''); } return fx(v); };
+const SIZES = {
+  'End mill': frac(1 / 16, 1, 1 / 16).map(v => [fname(v), v]),
+  'Ball mill': frac(1 / 16, 1, 1 / 16).map(v => [fname(v), v]),
+  'Drill': DRILLS.map(([n, v]) => [n, v]),
+  'Spot drill': [0.25, 0.375, 0.5, 0.625, 0.75, 1].map(v => [fname(v), v]),
+  'Reamer': frac(1 / 16, 1, 1 / 64).map(v => [fname(v), +v.toFixed(4)]),
+  'Face mill': [1, 1.5, 2, 2.5, 3, 4].map(v => [fname(v), v]),
+};
+let TD = { t: 'T1', type: 'End mill', size: '1/2', dia: 0.5, made: null };
+function toolsHTML() {
+  const sz = SIZES[TD.type], ts = Array.from({ length: 30 }, (_, i) => 'T' + (i + 1));
+  return `<div class="grp"><div class="ghd"><b>Step 1 · Type</b></div><div class="chips" style="padding:4px 0 6px">${Object.keys(SIZES).map(k => `<button class="chip${k === TD.type ? ' on' : ''}" data-ttype="${k}">${k}</button>`).join('')}</div></div>
+  <div class="grp"><div class="ghd"><b>Step 2 · Size</b></div>
+  <div class="fl"><label for="tsize">Standard size</label><select id="tsize" data-tsize="1">${sz.map(([n, v]) => `<option value="${esc(n)}"${n === TD.size ? ' selected' : ''}>${esc(n)} (${fx(v)})</option>`).join('')}</select></div>
+  <div class="fl"><label for="tdia">Dia</label><input id="tdia" data-tdia="1" inputmode="decimal" value="${esc(TD.dia)}"></div>
+  <div class="fl"><label for="tnum">Pocket</label><select id="tnum" data-tnum="1">${ts.map(t => `<option${t === TD.t ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
+  <button class="btn" data-tool="make">Create tool</button>
+  ${TD.made ? `${msg('ok', `${TD.made.t} · ${TD.made.name} · Dia ${fx(TD.made.dia)}`)}<button class="btn" data-tool="save">Save to my tools</button>` : ''}
+  <div class="grp"><div class="ghd"><b>My tools</b><i class="sm">${cfg.tools.length}</i></div>${cfg.tools.map((t, i) => `<div class="ghd"><span>${esc(t.t)} · ${esc(t.name)} · ${fx(t.dia)}</span><button class="chip" data-tdel="${i}" aria-label="Remove ${esc(t.t)}">&times;</button></div>`).join('') || '<div class="sm">None saved. A saved pocket fills Dia on toolpath pages.</div>'}</div>`;
+}
+function toolClick(d) {
+  if (d.ttype) { TD.type = d.ttype; const s = SIZES[d.ttype].find(x => x[1] >= 0.5) || SIZES[d.ttype][0]; TD.size = s[0]; TD.dia = s[1]; TD.made = null; return render(); }
+  if (d.tdel !== undefined) { cfg.tools.splice(+d.tdel, 1); saveCfg(); return render(); }
+  if (d.tool === 'make') { const dia = parseFloat(TD.dia); if (!(dia > 0)) return toast('Dia?'); TD.made = { t: TD.t, type: TD.type, dia, name: `${TD.size} ${TD.type}`.toUpperCase() }; return render(); }
+  if (d.tool === 'save' && TD.made) { cfg.tools = cfg.tools.filter(t => t.t !== TD.made.t); cfg.tools.push(TD.made); cfg.tools.sort((a, b) => +a.t.slice(1) - +b.t.slice(1)); saveCfg(); TD.made = null; toast('Saved'); return render(); }
+}
+function toolInput(t) {
+  if (t.dataset.tsize) { TD.size = t.value; TD.dia = SIZES[TD.type].find(x => x[0] === t.value)[1]; $('#tdia').value = TD.dia; TD.made = null; return true; }
+  if (t.dataset.tdia) { TD.dia = t.value; return true; }
+  if (t.dataset.tnum) { TD.t = t.value; return true; }
+  return false;
+}
+
+// ---------- settings ----------
+const seg = (k, opts, v) => `<div class="seg">${opts.map(([o, l]) => `<button data-cfg="${k}" data-v="${o}" class="${String(v) === String(o) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+const settingsHTML = () => `<div class="grp"><div class="fl wide"><label>Control</label>${seg('control', [['NGC', 'NGC'], ['Classic', 'Classic']], cfg.control)}</div>
+  <div class="fl wide"><label>Setting 40</label>${seg('s40', [[1, 'Diameter'], [0, 'Radius']], cfg.s40)}</div>
+  <div class="fl"><label for="ost">O number start</label><input id="ost" data-cfgn="ostart" inputmode="numeric" value="${esc(cfg.ostart)}"></div>
+  <div class="sm">Used O numbers: ${cfg.used.length}. O9000-O9999 are skipped.</div></div>
+  <div class="grp"><div class="ghd"><b>Install</b></div><div class="sm">Phone: browser menu, Add to Home screen. PC: install icon in the address bar. Works offline after the first load.</div></div>`;
+
+// ---------- views ----------
+const tile = (r, l) => `<button class="tile" data-go="${r}">${l}</button>`;
+const V = {
+  home: () => `${S.job ? `<div class="chips"><button class="chip on" data-go="job">Job: ${esc(S.job.part)}</button></div>` : ''}<div class="tiles">${S.mode === 'mz' ? tile('print', 'Print') + tile('manual', 'Draw') + tile('units', 'Units') + tile('progs', 'Programs') : tile('print', 'Print') + tile('manual', 'Draw') + tile('paths', 'Toolpaths') + tile('jobs', 'Jobs')}</div>`,
+  print: () => grid.gridHTML('print'),
+  manual: () => grid.gridHTML('draw'),
+  setup: () => grid.setupHTML(),
+  pick: () => paths.pickHTML(grid.pickList()),
+  paths: () => paths.listHTML(),
+  tpl: () => paths.tplHTML(),
+  jobs: () => jobs.listHTML(),
+  job: () => jobs.jobHTML(),
+  jobnew: () => jobs.newHTML(),
+  more: () => rows((S.mode === 'mz' ? [['jobs', 'Jobs'], ['tools', 'Tools'], ['settings', 'Settings']] : [['tpl', 'Templates'], ['tools', 'Tools'], ['settings', 'Settings'], ['finders', 'Finders']]).map(([r, l]) => row(`data-go="${r}"`, l, '&rsaquo;'))),
+  tools: toolsHTML,
+  settings: () => settingsHTML() + ai.settingsHTML(),
+  airead: ai.readHTML,
+  finders: () => rows([row('data-act="soon" data-what="Material Finder"', 'Material Finder'), row('data-act="soon" data-what="Tool Finder"', 'Tool Finder')]),
+  units: () => msg('bad', 'Mazatrol units wait on the saved program format from the control') + rows(['Face', 'Pocket', 'Line', 'Point (drill)'].map(l => row(`data-act="soon" data-what="${l}"`, l))),
+  progs: () => msg('bad', 'Mazatrol programs wait on the saved program format from the control') + rows([row('data-act="soon" data-what="Programs"', 'New program')]),
+};
+
+function draw() {
+  const app = $('#app'), nav = $('#nav');
+  document.documentElement.dataset.mode = S.mode || '';
+  if (!S.mode) {
+    app.innerHTML = `<div class="start"><h1>VibeCad</h1>${Object.entries(MODES).reverse().map(([k, m]) => `<button data-mode="${k}" style="background:${m.c}">${m.n}</button>`).join('')}</div>`;
+    nav.innerHTML = ''; nav.style.display = 'none'; return save();
+  }
+  nav.style.display = '';
+  let h = (location.hash || '#home').slice(1);
+  const tp = h.startsWith('tp-') && S.mode === 'mac' ? TP.find(t => t.id === h.slice(3)) : null;
+  if (!tp && !ALLOW[S.mode].includes(h)) h = 'home';
+  if (h === 'job' && !S.job) h = 'jobs';
+  const tabs = TABS[S.mode], title = tp ? tp.n : TITLE[h] || tabs[h];
+  app.innerHTML = `<header><h1>${MODES[S.mode].n}</h1><button class="pill" data-act="switch">Switch</button></header><h2 class="pt">${esc(title)}</h2><main>${tp ? paths.tpHTML(tp.id) : V[h]()}</main>`;
+  if (h === 'print' || h === 'manual') grid.bind();
+  const on = tp ? 'paths' : S.mode === 'mz' && /^job/.test(h) ? 'more' : PARENT[h] || h;
+  nav.innerHTML = Object.entries(tabs).map(([r, l]) => `<button data-tab="${r}" class="${on === r ? 'on' : ''}">${l}</button>`).join('');
+  save();
+}
+setRender(draw);
+addEventListener('hashchange', draw);
+
+// Bottom bar: press and slide to a tab, lift to go.
+let TDN = null;
+const nv = $('#nav');
+const tabAt = x => { const r = TDN.rects; const i = r.findIndex(b => x >= b.left && x < b.right); return i < 0 ? (x < r[0].left ? 0 : r.length - 1) : i; };
+const tabHov = i => { if (i === TDN.i) return; TDN.i = i; TDN.bs.forEach((b, j) => b.classList.toggle('on', j === i)); };
+nv.addEventListener('pointerdown', e => { const bs = [...nv.querySelectorAll('button')]; if (!bs.length) return; e.preventDefault(); nv.setPointerCapture?.(e.pointerId); TDN = { bs, rects: bs.map(b => b.getBoundingClientRect()), i: null }; tabHov(tabAt(e.clientX)); });
+nv.addEventListener('pointermove', e => { if (TDN) tabHov(tabAt(e.clientX)); });
+nv.addEventListener('pointerup', () => { if (!TDN) return; const r = TDN.bs[TDN.i].dataset.tab; TDN = null; go(r); });
+nv.addEventListener('pointercancel', () => { TDN = null; draw(); });
+
+const SEL = '[data-go],[data-mode],[data-act],[data-tab],[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-tp],[data-tv],[data-seg],[data-gen],[data-pickf],[data-tpl],[data-tpldel],[data-tact],[data-j],[data-jid],[data-pexp],[data-fdxf],[data-ttype],[data-tool],[data-tdel],[data-cfg],[data-ai]';
+document.addEventListener('click', async e => {
+  const b = e.target.closest(SEL); if (!b) return;
+  const d = b.dataset;
+  try {
+    if (d.tab) { if (e.detail === 0) go(d.tab); return; }
+    if (d.mode) { S.mode = d.mode; return go('home'); }
+    if (d.act === 'switch') { S.mode = null; return draw(); }
+    if (d.act === 'soon') return toast(`${d.what}: not built yet`);
+    if (d.go) return go(d.go);
+    if (d.ai) return await ai.click(d);
+    if (d.cfg) { cfg[d.cfg] = d.cfg === 's40' ? +d.v : d.v; saveCfg(); return draw(); }
+    if (d.ttype || d.tool || d.tdel !== undefined) return toolClick(d);
+    if (d.j || d.jid || d.pexp !== undefined || d.fdxf !== undefined) return await jobs.click(d);
+    if (d.tp || d.tv || d.seg || d.gen || d.pickf || d.tpl !== undefined || d.tpldel !== undefined || d.tact) return await paths.click(d, b);
+    return grid.click(d);
+  } catch (err) { console.error(err); toast('Error: ' + err.message); }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.cfgn) { const v = parseInt(t.value); if (v > 0 && v < 100000) { cfg[t.dataset.cfgn] = v; saveCfg(); } return; }
+  if (ai.input(t) || toolInput(t) || jobs.input(t) || paths.input(t)) return;
+  grid.input(t);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && grid.enterKey(e.target)) e.preventDefault(); });
+document.addEventListener('focusin', e => grid.focusEdit(e.target));
+document.addEventListener('touchstart', () => {}, { passive: true });
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+load();
+(async () => {
+  try { if (S.jobId) await jobs.openJob(S.jobId); await jobs.refresh(); } catch (e) { console.error(e); }
+  draw();
+})();
