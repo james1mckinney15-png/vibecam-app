@@ -132,7 +132,7 @@ nv.addEventListener('pointermove', e => { if (TDN) tabHov(tabAt(e.clientX)); });
 nv.addEventListener('pointerup', e => { if (!TDN) return; const r = TDN.bs[TDN.i]?.dataset.tab; TDN = null; if (!r || offBar(e.clientY)) return draw(); if (location.hash !== '#' + r) buzz(); go(r); });
 nv.addEventListener('pointercancel', () => { TDN = null; draw(); });
 
-const SEL = '[data-go],[data-mode],[data-act],[data-tab],[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-tp],[data-tv],[data-seg],[data-gen],[data-pickf],[data-tpl],[data-tpldel],[data-tact],[data-j],[data-jid],[data-pexp],[data-fdxf],[data-ttype],[data-tool],[data-tdel],[data-cfg],[data-ai],[data-gsk],[data-gan]';
+const SEL = '[data-go],[data-mode],[data-act],[data-tab],[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-tp],[data-tv],[data-seg],[data-gen],[data-pickf],[data-tpl],[data-tpldel],[data-tact],[data-j],[data-jid],[data-pexp],[data-fdxf],[data-jpart],[data-jok],[data-ttype],[data-tool],[data-tdel],[data-cfg],[data-ai],[data-gsk],[data-gan]';
 document.addEventListener('click', async e => {
   // Only real controls inside the app or the tab bar. <html> carries data-mode for theming, so without the
   // contains() check a tap on empty space matched [data-mode] there and ran "pick mode", which went Home.
@@ -147,7 +147,7 @@ document.addEventListener('click', async e => {
     if (d.ai) return await ai.click(d);
     if (d.cfg) { cfg[d.cfg] = d.cfg === 's40' ? +d.v : d.v; saveCfg(); return draw(); }
     if (d.ttype || d.tool || d.tdel !== undefined) return toolClick(d);
-    if (d.j || d.jid || d.pexp !== undefined || d.fdxf !== undefined) return await jobs.click(d);
+    if (d.j || d.jid || d.pexp !== undefined || d.fdxf !== undefined || d.jpart !== undefined || d.jok !== undefined)return await jobs.click(d);
     if (d.tp || d.tv || d.seg || d.gen || d.pickf || d.tpl !== undefined || d.tpldel !== undefined || d.tact) return await paths.click(d, b);
     return grid.click(d);
   } catch (err) { console.error(err); toast('Error: ' + err.message); }
