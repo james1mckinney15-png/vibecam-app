@@ -1,6 +1,6 @@
 {
-  "name": "VibeCad",
-  "short_name": "VibeCad",
+  "name": "VibeCam",
+  "short_name": "VibeCam",
   "description": "Macro and Mazatrol program helper",
   "start_url": "./index.html",
   "scope": "./",

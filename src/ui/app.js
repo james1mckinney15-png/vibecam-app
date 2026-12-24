@@ -1,4 +1,4 @@
-// VibeCad app shell: start screen, modes, routes, tabs, events.
+// VibeCam (was VibeCad) app shell: start screen, modes, routes, tabs, events.
 import { S, cfg, saveCfg, $, esc, fx, toast, load, save, setRender, render, go, rows, row, msg } from './util.js';
 import * as grid from './grid.js';
 import * as paths from './paths.js';
@@ -90,7 +90,7 @@ function draw() {
   document.documentElement.dataset.mode = S.mode || '';
   THEME.content = S.mode ? MODES[S.mode].c : '#ffffff';
   if (!S.mode) {
-    app.innerHTML = `<div class="start"><h1>VibeCad</h1>${Object.entries(MODES).reverse().map(([k, m]) => `<button data-mode="${k}" style="background:${m.c}">${m.n}</button>`).join('')}</div>`;
+    app.innerHTML = `<div class="start"><h1>VibeCam</h1>${Object.entries(MODES).reverse().map(([k, m]) => `<button data-mode="${k}" style="background:${m.c}">${m.n}</button>`).join('')}</div>`;
     nav.innerHTML = ''; nav.style.display = 'none'; return save();
   }
   nav.style.display = '';

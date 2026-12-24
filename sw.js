@@ -1,5 +1,5 @@
 // Offline: cache every app file on install, serve cache first, refresh the cache in the background.
-const V = 'vibecad-v4';
+const V = 'vibecam-v5';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/dxf-parser.js',

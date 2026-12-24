@@ -2,8 +2,10 @@
 import { fmtO } from './offsets.js';
 
 // Same app on every copy (Lenovo, work PC, phone): no copy is "home". Job folders and
-// job.vibecad.json are the whole contract, so sync runs the same in either direction.
+// job.vibecam.json are the whole contract, so sync runs the same in either direction.
 export const JOB_SCHEMA = 1;
+// App was VibeCad until 2026-12-23: folders written then hold job.vibecad.json; sync reads it and replaces it.
+export const JOB_FILE = 'job.vibecam.json', OLD_JOB_FILE = 'job.vibecad.json';
 // Unique across copies: time + random, so two PCs making a job the same ms can't collide.
 export const newJobId = (now = Date.now(), rnd = Math.random) => 'j' + now.toString(36) + Math.floor(rnd() * 36 ** 4).toString(36).padStart(4, '0');
 
@@ -12,7 +14,7 @@ export const jobDir = j => safe(j.company ? `${j.part} - ${j.company}` : j.part)
 
 // Every file the job folder should hold: { path: [dir, ..., name], text } or { path, dataUrl }.
 export function jobTree(j) {
-  const out = [{ path: ['job.vibecad.json'], text: JSON.stringify(j) }];
+  const out = [{ path: [JOB_FILE], text: JSON.stringify(j) }];
   const progs = (list, base) => list.forEach(p => out.push({ path: [...base, `${fmtO(p.o)} try ${p.attempt || 1}.nc`], text: p.text }));
   progs(j.programs || [], [`Rev ${safe(j.rev)}`, 'programs']);
   (j.revs || []).forEach(r => progs(r.programs || [], ['Old revs', `Rev ${safe(r.rev)}`, 'programs']));

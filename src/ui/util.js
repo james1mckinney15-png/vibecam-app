@@ -3,6 +3,7 @@ export const $ = s => document.querySelector(s);
 export const esc = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 export const fx = v => String(+(+v).toFixed(4));
 
+// Storage keys keep the old VibeCad names on purpose: same origin, so saved work carries over.
 const KEY = 'vibecad.state.v1', CFG = 'vibecad.cfg.v1';
 export const G0 = () => ({
   ents: [], tool: 'sel', layer: 'part', last: null, start: null, pend: [], ref: [0, 0], abs: true,

@@ -27,15 +27,16 @@ async function writePath(root, path, data) {
   const w = await (await d.getFileHandle(path.at(-1), { create: true })).createWritable(); await w.write(data); await w.close();
 }
 async function syncFolder(ask) {
-  const { jobTree, jobDir, mergeJobs, dataUrlBytes } = await import('../core/jobtree.js');
-  const root = await dirHandle(ask), disk = [];
+  const { jobTree, jobDir, mergeJobs, dataUrlBytes, JOB_FILE, OLD_JOB_FILE } = await import('../core/jobtree.js');
+  const root = await dirHandle(ask), disk = [], old = [];
   for await (const [, h] of root.entries()) {
     if (h.kind !== 'directory') continue;
-    try { const f = await (await h.getFileHandle('job.vibecad.json')).getFile(); const j = JSON.parse(await f.text()); if (j.id && j.part) disk.push(j); } catch { /* not a job folder */ }
+    try { let fh = await h.getFileHandle(JOB_FILE).catch(() => null); if (!fh) { fh = await h.getFileHandle(OLD_JOB_FILE); old.push(h); } const t = await (await fh.getFile()).text(), j = JSON.parse(t); if (j.id && j.part) disk.push(j); if (!fh.name.includes('vibecam')) h.oldText = t; } catch { /* not a job folder */ }
   }
   const { toDisk, toLocal } = mergeJobs(await allJobs(), disk);
   for (const j of toLocal) await tx('readwrite', s => s.put(j));
-  for (const j of toDisk) { const d = await root.getDirectoryHandle(jobDir(j), { create: true }); for (const f of jobTree(j)) await writePath(d, f.path, f.dataUrl ? dataUrlBytes(f.dataUrl) : f.text); }
+  for (const j of toDisk) { const d = await root.getDirectoryHandle(jobDir(j), { create: true }); for (const f of jobTree(j)) await writePath(d, f.path, f.dataUrl ? dataUrlBytes(f.dataUrl) : f.text); await d.removeEntry(OLD_JOB_FILE).catch(() => {}); }
+  for (const h of old) { if (!(await h.getFileHandle(JOB_FILE).catch(() => null))) await writePath(h, [JOB_FILE], h.oldText); await h.removeEntry(OLD_JOB_FILE).catch(() => {}); }
   await refresh(); if (S.job) { const n = await getJob(S.job.id); if (n) S.job = n; }
   return `${toDisk.length} to folder · ${toLocal.length} from folder`;
 }
@@ -90,7 +91,7 @@ export async function click(d) {
   }
   if (a === 'import') {
     const [f] = await pickFile('.json,application/json'); if (!f) return;
-    try { const n = JSON.parse(await readFile(f)); if (!n.id || !n.part || !Array.isArray(n.programs)) throw new Error('not a VibeCad job'); await putJob(n); await refresh(); await openJob(n.id); return go('job'); }
+    try { const n = JSON.parse(await readFile(f)); if (!n.id || !n.part || !Array.isArray(n.programs)) throw new Error('not a VibeCam job'); await putJob(n); await refresh(); await openJob(n.id); return go('job'); }
     catch (e) { return toast("Can't import: " + e.message); }
   }
   if (a === 'sync' || a === 'repick') {
@@ -111,7 +112,7 @@ export async function click(d) {
     await putJob(j); return render();
   }
   if (a === 'done') { j.done = !j.done; await putJob(j); await refresh(); return render(); }
-  if (a === 'export') return saveFile(`${j.part.replace(/[^\w.-]+/g, '_')}.vibecad.json`, JSON.stringify(j), 'application/json');
+  if (a === 'export') return saveFile(`${j.part.replace(/[^\w.-]+/g, '_')}.vibecam.json`, JSON.stringify(j), 'application/json');
   if (a === 'close') { await openJob(null); await refresh(); return go('jobs'); }
 }
 export function input(t) {
