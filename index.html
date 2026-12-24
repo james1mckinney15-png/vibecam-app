@@ -11,7 +11,7 @@
 <link rel="preload" href="fonts/figtree-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/figtree-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="src/ui/util.js"><link rel="modulepreload" href="src/ui/grid.js"><link rel="modulepreload" href="src/ui/paths.js"><link rel="modulepreload" href="src/ui/jobs.js"><link rel="modulepreload" href="src/ui/ai.js">
-<link rel="modulepreload" href="src/core/geom.js"><link rel="modulepreload" href="src/core/haas.js"><link rel="modulepreload" href="src/core/toolpaths.js"><link rel="modulepreload" href="src/core/pocket.js"><link rel="modulepreload" href="src/core/macrosim.js">
+<link rel="modulepreload" href="src/core/geom.js"><link rel="modulepreload" href="src/core/shapes.js"><link rel="modulepreload" href="src/core/haas.js"><link rel="modulepreload" href="src/core/toolpaths.js"><link rel="modulepreload" href="src/core/pocket.js"><link rel="modulepreload" href="src/core/macrosim.js">
 <style>
 @font-face{font-family:Figtree;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/figtree-latin-400-normal.woff2) format('woff2')}
 @font-face{font-family:Figtree;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/figtree-latin-600-normal.woff2) format('woff2')}
@@ -60,6 +60,7 @@ input,select{font:16px Figtree,sans-serif;width:100%;padding:0 10px;border:1px s
 .msg.ok{color:var(--ok)}
 .msg.bad{color:var(--ink);border-left:5px solid var(--warn);display:flex;align-items:center;gap:10px}.msg.bad::before{content:'!';flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#f2b705;color:#000;font-weight:800}
 svg text{font:12px Figtree,sans-serif;fill:var(--mute)}
+.shbg{position:fixed;inset:0;background:#0006;z-index:20;animation:fd .15s}.sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;max-height:88vh;overflow:auto;background:var(--bg);border-radius:18px 18px 0 0;z-index:21;padding:12px 0 calc(16px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px #0003;animation:su .2s ease-out}.sheet .gf{padding:6px 20px}.anp{display:block;margin:6px 20px 0;width:calc(100% - 40px);background:#fafbfc;border:1px solid var(--line);border-radius:14px;touch-action:manipulation}.anp .anh{cursor:pointer}.anl{text-align:center;font-size:14px;font-weight:700;margin:8px 0 0}.gerr{color:var(--bad);font-size:13px;padding:0 20px;min-height:0}@keyframes su{from{transform:translateY(40px);opacity:0}}@keyframes fd{from{opacity:0}}
 .draw{display:block;margin:14px 20px 0;width:calc(100% - 40px);background:#fafbfc;border:1px solid var(--line);border-radius:14px}
 .el{fill:none;stroke:var(--ink);stroke-width:2.5;cursor:pointer}
 .el.on{stroke:var(--hi);stroke-width:5}

@@ -1,26 +1,45 @@
 // Drawing grid (Print and Draw), work offsets, X direction dial, setup sheet, DXF import.
 import { S, $, esc, fx, toast, render, go, save, readFile, pickFile, msg } from './util.js';
-import { snap as coreSnap, circ3, hit, corner, mirrorX, rotateE, copyE, offsetE, analyze, ends, dist, r4, AP, rotP, mapE, chainOf, isPart, clone } from '../core/geom.js';
+import { snap as coreSnap, circ3, hit, corner, mirrorX, rotateE, copyE, offsetE, analyze, ends, dist, r4, AP, rotP, mapE, chainOf, isPart, clone, sample } from '../core/geom.js';
 import { OFFN, setZero as coreSetZero, typedZero, dialSnap, toLocal } from '../core/offsets.js';
 import { trimLine, moveE } from '../core/edit.js';
 import { dxfToEnts } from '../core/dxf.js';
 import { hasAI } from './ai.js';
 import { geoOf, fitsFor, TN } from '../core/toolpaths.js';
+import { KINDS, DEF, AN_L, ANGF, INTF, build, anchorAt, preview, groupOf, regroup, newId, entBox } from '../core/shapes.js';
 
-const W = 360, HH = 300, GS = [0.0625, 0.125, 0.25, 0.5, 1];
+const W = 360, HH = 300, GSI = [0.0625, 0.125, 0.25, 0.5, 1], GSM = [0.5, 1, 2.5, 5, 10].map(v => v / 25.4);
 const g = () => S.g;
 const Z = () => { const o = g().offs[g().oc]; return o ? o.p : [0, 0]; };
 const axisOf = l => /^C?X/.test(l) ? 0 : /^C?Y/.test(l) ? 1 : -1;
+const isAngL = l => l === 'Start' || l === 'Sweep';
+// Display units: everything is stored in inches; mm only changes what is shown and typed.
+const UK = () => g().u === 'mm' ? 25.4 : 1;
+const dv = v => fx(v * UK());
+const iv = s => parseFloat(s) / UK();
+const GS = () => g().u === 'mm' ? GSM : GSI;
 let snapKind = 'Point';
 
-export function push() { const G = g(); G.undo.push(JSON.stringify(G.ents)); if (G.undo.length > 60) G.undo.shift(); G.chk = null; G.res = null; }
+export function push() { const G = g(), j = JSON.stringify(G.ents); if (G.undo[G.undo.length - 1] !== j) G.undo.push(j); if (G.undo.length > 60) G.undo.shift(); G.redo = []; G.chk = null; G.res = null; }
+const shd = k => { const G = g(); if (!G.shd) G.shd = DEF(); if (!G.shd[k]) G.shd[k] = DEF()[k]; return G.shd[k]; };
+const strip = e => { const n = { ...e }; delete n.sh; return n; };
+// Everything a pick stands for: whole shapes, and whole chains in Chain mode.
+function unitOf(i) {
+  const G = g(), e = G.ents[i]; if (!e) return [];
+  const s = new Set(groupOf(G.ents, i));
+  if ((G.smode || 'chain') !== 'one' &&(e.t === 'line' || e.t === 'arc') && isPart(e)) (chainOf(G.ents, i)?.idx || []).forEach(j => s.add(j));
+  [...s].forEach(j => groupOf(G.ents, j).forEach(k => s.add(k)));
+  return [...s];
+}
+const picked = () => { const G = g(), s = new Set(); G.pick.forEach(i => groupOf(G.ents, i).forEach(j => s.add(j))); return s; };
 function snap(w, force) {
-  const G = g(), r = coreSnap(w, G.ents, { tol: 14 / G.view.k, z: Z(), gs: G.gs, grid: force || G.snap.grid, endsOn: force || G.snap.ends, cen: force || G.snap.cen, extra: [...(G.last ? [G.last] : []), ...G.pend] });
+  const G = g(), r = coreSnap(w, G.ents, { tol: 14 / G.view.k, z: Z(), gs: G.gs, grid: force || G.snap.grid, endsOn: force || G.snap.ends, cen: force || G.snap.cen, mid: force || G.snap.mid !== false, extra: [...(G.last ? [G.last] : []), ...G.pend] });
   snapKind = r.kind; return r.p;
 }
 function add(e) { e.layer = g().layer; g().ents.push(e); }
 function place(p) {
   const G = g(), t = G.tool;
+  if (t === 'shape') return placeShape(p);
   if (t === 'pt') { push(); add({ t: 'pt', p }); }
   else if (t === 'line') {
     if (!G.last) { G.last = p; G.start = p; }
@@ -40,6 +59,61 @@ function place(p) {
   }
   G.ref = p; draw();
 }
+// Drop the picked shape with its anchor on p, then select it so its sizes can be typed right away.
+function placeShape(p) {
+  const G = g(), k = G.sk || 'rect', r = build({ ...shd(k), k, id: newId(), x: p[0], y: p[1] });
+  if (r.err) return toast(r.err);
+  push(); r.ents.forEach(add); G.ref = [r4(p[0]), r4(p[1])];
+  const n = G.ents.length; G.pick = r.ents.map((_, j) => n - r.ents.length + j); G.tool = 'sel';
+  render();
+}
+// Keep the last-used sizes for the next shape of that kind (Mastercam remembers them too).
+const remember = s => { const d = shd(s.k); Object.keys(d).forEach(f => { if (s[f] !== undefined) d[f] = s[f]; }); };
+const unitsOf = f => ANGF.has(f) || INTF.has(f) || f === 'an' || f === 'flat' ? 0 : 1;
+// Parse a typed shape value: lengths in display units, angles in degrees, sides whole.
+function shapeVal(s, f, raw) {
+  if (f === 'an') { const p = anchorAt(s, raw); if (p) { s.x = r4(p[0]); s.y = r4(p[1]); } s.an = raw; return null; }
+  if (f === 'flat') { s.flat = raw === '1'; return null; }
+  const v = parseFloat(raw); if (isNaN(v)) return 'Number?';
+  if (f === 'x' || f === 'y') s[f] = r4(v / UK() + Z()[f === 'x' ? 0 : 1]);
+  else s[f] = INTF.has(f) ? Math.round(v) : unitsOf(f) ? v / UK() : v;
+  return null;
+}
+const fv = (s, f) => f === 'x' || f === 'y' ? dv(s[f] - Z()[f === 'x' ? 0 : 1]) : unitsOf(f) ? dv(s[f] || 0) : fx(s[f] || 0);
+const flatSel = (s, at) => `<label>Fit<select ${at}="flat"><option value="1"${s.flat ? ' selected' : ''}>Flats</option><option value="0"${s.flat ? '' : ' selected'}>Corners</option></select></label>`;
+const shapeFields = (s, at, xy) => [...(xy ? [['x', 'X'], ['y', 'Y']] : []), ...KINDS[s.k].f].map(([f, l]) => `<label>${l}<input ${at}="${f}" inputmode="decimal" value="${fv(s, f)}"></label>`).join('') + (s.k === 'poly' ? flatSel(s, at) : '');
+// Shapes popup: pick the kind, set sizes, tap an origin dot to arm placement.
+function anpSVG() {
+  const G = g(), k = G.sk || 'rect', s = { ...shd(k), k }, r = preview(s);
+  if (r.err) return `<text x="150" y="90" text-anchor="middle" class="dl">${esc(r.err)}</text>`;
+  const b = r.box, bw = b.x1 - b.x0, bh = b.y1 - b.y0, sc = Math.min(bw ? 230 / bw : 1e9, bh ? 110 / bh : 1e9, 400);
+  const X = x => (150 + (x - (b.x0 + b.x1) / 2) * sc).toFixed(1), Y = y => (85 - (y - (b.y0 + b.y1) / 2) * sc).toFixed(1);
+  let o = r.ents.map(e => drawE(e, X, Y, sc, 'var(--ink)', 2.5)).join('');
+  const seen = [];
+  r.pts.forEach(([an, p]) => {
+    if (seen.some(q => dist(q, p) < 1e-6)) return; seen.push(p);
+    const on = an === s.an;
+    o += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${on ? 8 : 6.5}" fill="${on ? 'var(--hi)' : 'var(--bg)'}" stroke="var(--bt)" stroke-width="2.5"/><circle class="anh" cx="${X(p[0])}" cy="${Y(p[1])}" r="20" fill="transparent" data-gan="${an}" role="button" aria-label="${AN_L[an]}"/>`;
+  });
+  return o;
+}
+function sheetHTML() {
+  const G = g(), k = G.sk || 'rect', s = { ...shd(k), k };
+  return `<div class="shbg" data-gact="shut"></div><div class="sheet" role="dialog" aria-label="Shapes">
+  <div class="chips">${Object.entries(KINDS).map(([q, o]) => `<button class="chip${q === k ? ' on' : ''}" data-gsk="${q}">${o.l}</button>`).join('')}</div>
+  <div class="gf sz">${shapeFields(s, 'data-gsd', false)}</div>
+  <svg id="anp" class="anp" viewBox="0 0 300 170" role="group" aria-label="Origin">${anpSVG()}</svg>
+  <div class="anl" id="anl">${AN_L[s.an]}</div></div>`;
+}
+// Rebuild one shape from an edited record; keeps the pick on it.
+function reshape(i, s) {
+  const G = g(), r = build(s); if (r.err) return r.err;
+  const ly = G.ents[i].layer; if (ly) r.ents.forEach(e => { e.layer = ly; });
+  const id = G.ents[i].sh.id, old = G.pick.filter(j => G.ents[j]?.sh?.id !== id), q = regroup(G.ents, id, r.ents);
+  G.ents = q.ents; const mine = G.ents.map((e, j) => e.sh?.id === id ? j : -1).filter(j => j >= 0);
+  G.pick = [...old.map(j => q.map[j]).filter(j => j >= 0), ...mine]; G.chk = null; G.res = null; return null;
+}
+const explode = id => { const G = g(); G.ents = G.ents.map(x => x.sh?.id === id ? strip(x) : x); };
 const EF = {
   line: [['X1', e => e.a[0], (e, v) => e.a[0] = v], ['Y1', e => e.a[1], (e, v) => e.a[1] = v], ['X2', e => e.b[0], (e, v) => e.b[0] = v], ['Y2', e => e.b[1], (e, v) => e.b[1] = v]],
   arc: [['CX', e => e.c[0], (e, v) => e.c[0] = v], ['CY', e => e.c[1], (e, v) => e.c[1] = v], ['R', e => e.r, (e, v) => v > 0 && (e.r = v)], ['Start', e => e.a0 * 180 / Math.PI, (e, v) => e.a0 = v * Math.PI / 180], ['Sweep', e => e.sw * 180 / Math.PI, (e, v) => v && Math.abs(v) < 360 && (e.sw = v * Math.PI / 180)]],
@@ -50,18 +124,41 @@ const TL = { line: 'Line', arc: 'Arc', circ: 'Circle', pt: 'Point' };
 const sel = () => { const G = g(); return G.pick.length ? G.pick[G.pick.length - 1] : null; };
 
 function helper(h) {
-  const G = g(), i = sel(), e = G.ents[i]; if (!e) return;
-  const n = (id) => parseFloat($(id)?.value);
-  if (h === 'fillet' || h === 'chamfer') { const r = corner(G.ents, i, G.selAt, h[0], parseFloat(G.size)); if (r.err) return toast(r.err); push(); G.ents = r.ents; }
-  else if (h === 'del') { push(); const idx = new Set(G.pick); G.ents = G.ents.filter((_, j) => !idx.has(j)); G.pick = []; }
+  const G = g(), i = sel(); let e = G.ents[i]; if (!e) return;
+  const n = (id) => iv($(id)?.value);
+  if (h === 'del') { push(); const idx = picked(); G.ents = G.ents.filter((_, j) => !idx.has(j)); G.pick = []; return draw(), panel(); }
+  if (h === 'copy' || h === 'move') {
+    const dx = n('#gx'), dy = n('#gy'); if (isNaN(dx) || isNaN(dy) || (!dx && !dy)) return toast('Set X Y'); push();
+    if (h === 'move') picked().forEach(j => { const o = G.ents[j], m = moveE(o, dx, dy); if (o.sh) m.sh = { ...o.sh, x: o.sh.x + dx, y: o.sh.y + dy }; G.ents[j] = m; });
+    else if (e.sh) { const r = build({ ...e.sh, id: newId(), x: e.sh.x + dx, y: e.sh.y + dy }); if (!r.err) G.ents.push(...r.ents.map(x => ({ ...x, layer: e.layer }))); }
+    else G.ents.push(copyE(e, dx, dy));
+    return draw(), panel();
+  }
+  if (h === 'explode') { if (e.sh) { push(); explode(e.sh.id); } return draw(), panel(); }
+  // The rest change single entities: a shape they touch turns into plain lines and arcs first.
+  const size = iv(G.size), b4 = e.sh && h !== 'offset' ? JSON.stringify(G.ents) : null, n0 = G.undo.length;
+  if (b4) { explode(e.sh.id); e = G.ents[i]; }
+  const err = op(h, i, e, size);
+  if (b4) { if (G.undo.length > n0) G.undo[G.undo.length - 1] = b4; else G.ents = JSON.parse(b4); }
+  if (err) return toast(err);
+  draw(); panel();
+}
+function op(h, i, e, size) {
+  const G = g();
+  if (h === 'fillet' || h === 'chamfer') { const r = corner(G.ents, i, G.selAt, h[0], size); if (r.err) return toast(r.err); push(); G.ents = r.ents; }
   else if (h === 'mirror') { push(); G.ents.push(mirrorX(e, Z())); }
   else if (h === 'rotate') { const a = parseFloat(G.ang); if (isNaN(a)) return toast('Angle?'); push(); G.ents[i] = rotateE(e, Z(), a); }
-  else if (h === 'copy' || h === 'move') { const dx = n('#gx'), dy = n('#gy'); if (isNaN(dx) || isNaN(dy) || (!dx && !dy)) return toast('Set X Y'); push(); if (h === 'copy') G.ents.push(copyE(e, dx, dy)); else G.pick.forEach(j => { G.ents[j] = moveE(G.ents[j], dx, dy); }); }
-  else if (h === 'offset') { const d = parseFloat(G.size); if (!(d > 0)) return toast('Size?'); const o = offsetE(e, d); if (!o) return toast("Can't offset"); push(); G.ents.push(o); }
+  else if (h === 'offset') { const d = size; if (!(d > 0)) return toast('Size?'); const o = offsetE(strip(e), d); if (!o) return toast("Can't offset"); push(); G.ents.push(strip(o)); }
   else if (h === 'trim') { const r = trimLine(G.ents, i, G.selAt || ends(e)[1]); if (r.err) return toast(r.err); push(); G.ents = r.ents; G.pick = []; }
   draw(); panel();
 }
 
+function drawE(e, X, Y, k, c, w, extra = '') {
+  if (e.t === 'line') return `<line x1="${X(e.a[0])}" y1="${Y(e.a[1])}" x2="${X(e.b[0])}" y2="${Y(e.b[1])}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"${extra}/>`;
+  if (e.t === 'circ') return `<circle cx="${X(e.c[0])}" cy="${Y(e.c[1])}" r="${(e.r * k).toFixed(1)}" fill="none" stroke="${c}" stroke-width="${w}"${extra}/>`;
+  if (e.t === 'arc') { const [p, q] = ends(e); return `<path d="M${X(p[0])} ${Y(p[1])}A${(e.r * k).toFixed(1)} ${(e.r * k).toFixed(1)} 0 ${Math.abs(e.sw) > Math.PI ? 1 : 0} ${e.sw > 0 ? 0 : 1} ${X(q[0])} ${Y(q[1])}" fill="none" stroke="${c}" stroke-width="${w}"${extra}/>`; }
+  return `<circle cx="${X(e.p[0])}" cy="${Y(e.p[1])}" r="${w + 2}" fill="${c}"${extra}/>`;
+}
 function svgInner() {
   const G = g(), v = G.view, k = v.k, X = x => (W / 2 + (x - v.x) * k).toFixed(1), Y = y => (HH / 2 - (y - v.y) * k).toFixed(1);
   const x0 = v.x - W / 2 / k, x1 = v.x + W / 2 / k, y0 = v.y - HH / 2 / k, y1 = v.y + HH / 2 / k; let s = '', st = G.gs; while (st * k < 10) st *= 2;
@@ -69,13 +166,8 @@ function svgInner() {
   for (let x = Math.ceil((x0 - z[0]) / st) * st + z[0], i = 0; x <= x1 && i < 200; x += st, i++) { const q = x - z[0], m = Math.abs(q - Math.round(q)) < 1e-6; s += `<line x1="${X(x)}" x2="${X(x)}" y1="0" y2="${HH}" stroke="var(--line)" stroke-width="${m ? 1.2 : .5}"/>`; }
   for (let y = Math.ceil((y0 - z[1]) / st) * st + z[1], i = 0; y <= y1 && i < 200; y += st, i++) { const q = y - z[1], m = Math.abs(q - Math.round(q)) < 1e-6; s += `<line y1="${Y(y)}" y2="${Y(y)}" x1="0" x2="${W}" stroke="var(--line)" stroke-width="${m ? 1.2 : .5}"/>`; }
   s += `<line x1="${X(z[0])}" x2="${X(z[0])}" y1="0" y2="${HH}" stroke="var(--bt)" stroke-width="1.2" opacity=".7"/><line y1="${Y(z[1])}" y2="${Y(z[1])}" x1="0" x2="${W}" stroke="var(--bt)" stroke-width="1" opacity=".6"/>`;
-  const hl = new Set(G.pick.flatMap(i => { const e = G.ents[i]; if (!e) return []; if (e.t === 'pt' || e.t === 'circ' || !isPart(e)) return [i]; return chainOf(G.ents, i)?.idx || [i]; }));
-  const shape = (e, c, w, extra = '') => {
-    if (e.t === 'line') return `<line x1="${X(e.a[0])}" y1="${Y(e.a[1])}" x2="${X(e.b[0])}" y2="${Y(e.b[1])}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"${extra}/>`;
-    if (e.t === 'circ') return `<circle cx="${X(e.c[0])}" cy="${Y(e.c[1])}" r="${(e.r * k).toFixed(1)}" fill="none" stroke="${c}" stroke-width="${w}"${extra}/>`;
-    if (e.t === 'arc') { const [p, q] = ends(e); return `<path d="M${X(p[0])} ${Y(p[1])}A${(e.r * k).toFixed(1)} ${(e.r * k).toFixed(1)} 0 ${Math.abs(e.sw) > Math.PI ? 1 : 0} ${e.sw > 0 ? 0 : 1} ${X(q[0])} ${Y(q[1])}" fill="none" stroke="${c}" stroke-width="${w}"${extra}/>`; }
-    return `<circle cx="${X(e.p[0])}" cy="${Y(e.p[1])}" r="${w + 2}" fill="${c}"${extra}/>`;
-  };
+  const hl = picked();
+  const shape = (e, c, w, extra) => drawE(e, X, Y, k, c, w, extra);
   G.ents.forEach((e, i) => {
     const on = hl.has(i);
     if (e.layer === 'stock') s += shape(e, on ? 'var(--hi)' : '#7a8490', on ? 3.5 : 2, ' stroke-dasharray="2 4"');
@@ -86,22 +178,28 @@ function svgInner() {
   if (G.last) s += `<circle cx="${X(G.last[0])}" cy="${Y(G.last[1])}" r="7" fill="none" stroke="var(--hi)" stroke-width="2.5"/>`;
   G.offs.forEach((o, i) => { const cx = +X(o.p[0]), cy = +Y(o.p[1]); s += `<circle cx="${cx}" cy="${cy}" r="${i === G.oc ? 7 : 5}" fill="${i === G.oc ? 'var(--hi)' : 'none'}" stroke="var(--bt)" stroke-width="2"/><text x="${cx + 9}" y="${cy - 8}" class="ol">${o.n}</text>`; });
   { const o = G.offs[G.oc], b = (90 - (o ? o.ang : 0)) * Math.PI / 180, ex = (34 + 18 * Math.cos(b)).toFixed(1), ey = (34 - 18 * Math.sin(b)).toFixed(1); s += `<circle cx="34" cy="34" r="22" fill="var(--bg)" opacity=".85"/><line x1="34" y1="34" x2="${ex}" y2="${ey}" stroke="var(--bt)" stroke-width="3" stroke-linecap="round"/><circle cx="${ex}" cy="${ey}" r="3.5" fill="var(--bt)"/><text x="34" y="70" text-anchor="middle" class="ol">Column</text>`; }
+  { const e = G.ents[sel()]; if (e?.sh) { const x = +X(e.sh.x), y = +Y(e.sh.y); s += `<path d="M${x} ${y - 7}L${x + 7} ${y}L${x} ${y + 7}L${x - 7} ${y}Z" fill="var(--hi)" stroke="#000" stroke-width="1.2"/>`; } }
+  if (G.win) { const [a, b] = G.win, cr = b[0] < a[0]; s += `<rect x="${Math.min(a[0], b[0]).toFixed(1)}" y="${Math.min(a[1], b[1]).toFixed(1)}" width="${Math.abs(b[0] - a[0]).toFixed(1)}" height="${Math.abs(b[1] - a[1]).toFixed(1)}" fill="${cr ? '#1d7a3e14' : '#3b3f4614'}" stroke="${cr ? 'var(--ok)' : 'var(--bt)'}" stroke-width="1.5"${cr ? ' stroke-dasharray="5 4"' : ''}/>`; }
   if (G.chk) G.chk.open.forEach(p => s += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="9" fill="none" stroke="var(--warn)" stroke-width="3" stroke-dasharray="4 3"/><text x="${+X(p[0]) + 11}" y="${+Y(p[1]) - 9}" class="wl">!</text>`);
   return s;
 }
 export function panel() {
   const G = g(), i = sel(), e = G.ents[i], el = $('#gpanel'); if (!el) return;
   if (!e || S.pickFor) { el.innerHTML = ''; return; }
-  const geo = geoOf(G.ents, G.pick);
-  el.innerHTML = `<div class="grp"><div class="ghd"><b>${TL[e.t]}${isPart(e) ? '' : e.layer === 'stock' ? ' · Stock' : ' · Path'}</b><span>${geo && isPart(e) ? `<span class="tag in">${TN[geo.type]}</span>` : ''}<button class="chip" data-gh="del">Delete</button></span></div>
-  <div class="gf">${EF[e.t].map((f, j) => `<label>${f[0]}<input data-ge="${j}" inputmode="decimal" value="${fx(f[1](e) - (axisOf(f[0]) < 0 ? 0 : Z()[axisOf(f[0])]))}"></label>`).join('')}</div>
-  <div class="chips gh">${[['fillet', 'Fillet'], ['chamfer', 'Chamfer'], ['offset', 'Offset'], ['trim', 'Trim'], ['move', 'Move'], ['mirror', 'Mirror'], ['rotate', 'Rotate'], ['copy', 'Copy']].map(([k, l]) => `<button class="chip" data-gh="${k}">${l}</button>`).join('')}</div>
+  const geo = geoOf(G.ents, G.pick), sh = e.sh && KINDS[e.sh.k] ? e.sh : null;
+  const efv = (f) => { const v = f[1](e), ax = axisOf(f[0]); return isAngL(f[0]) ? fx(v) : dv(v - (ax < 0 ? 0 : Z()[ax])); };
+  const flds = sh ? shapeFields(sh, 'data-gsa', true) + `<label>Origin<select data-gsa="an">${KINDS[sh.k].an.map(a => `<option value="${a}"${a === sh.an ? ' selected' : ''}>${AN_L[a]}</option>`).join('')}</select></label>`
+    : EF[e.t].map((f, j) => `<label>${f[0]}<input data-ge="${j}" inputmode="decimal" value="${efv(f)}"></label>`).join('');
+  const hs = [['fillet', 'Fillet'], ['chamfer', 'Chamfer'], ['offset', 'Offset'], ['trim', 'Trim'], ['move', 'Move'], ['mirror', 'Mirror'], ['rotate', 'Rotate'], ['copy', 'Copy'], ...(sh ? [['explode', 'Break']] : [])];
+  el.innerHTML = `<div class="grp"><div class="ghd"><b>${sh ? KINDS[sh.k].l : TL[e.t]}${isPart(e) ? '' : e.layer === 'stock' ? ' · Stock' : ' · Path'}</b><span>${geo && isPart(e) ? `<span class="tag in">${TN[geo.type]}</span>` : ''}<button class="chip" data-gh="del">Delete</button></span></div>
+  <div class="gf">${flds}</div><div class="gerr" id="gerr" role="status"></div>
+  <div class="chips gh">${hs.map(([k, l]) => `<button class="chip" data-gh="${k}">${l}</button>`).join('')}</div>
   <div class="gf"><label>Size<input data-gv="size" inputmode="decimal" value="${esc(G.size)}"></label><label>Angle<input data-gv="ang" inputmode="decimal" value="${esc(G.ang)}"></label></div>
   ${geo && isPart(e) && S.mode === 'mac' ? '<button class="btn" data-gact="paths">Toolpath</button>' : ''}</div>`;
 }
 export function draw() {
   const G = g(), s = $('#gsvg'); if (!s) return; s.innerHTML = svgInner();
-  const rd = $('#gread'); if (rd) rd.textContent = `X ${fx(G.ref[0] - Z()[0])} Y ${fx(G.ref[1] - Z()[1])}`;
+  const rd = $('#gread'); if (rd) rd.textContent = `X ${dv(G.ref[0] - Z()[0])} Y ${dv(G.ref[1] - Z()[1])}`;
   const m = $('#gmsg'); if (m) m.innerHTML = G.res || ''; save();
 }
 export function fit() {
@@ -112,7 +210,7 @@ export function fit() {
 }
 function zoom(f, cx = W / 2, cy = HH / 2) { const v = g().view, wx = v.x + (cx - W / 2) / v.k, wy = v.y - (cy - HH / 2) / v.k; v.k = Math.max(8, Math.min(2000, v.k * f)); v.x = wx - (cx - W / 2) / v.k; v.y = wy + (cy - HH / 2) / v.k; }
 function typed() {
-  const x = parseFloat($('#gx').value), y = parseFloat($('#gy').value), G = g(); if (isNaN(x) || isNaN(y)) return toast('X Y?');
+  const x = iv($('#gx').value), y = iv($('#gy').value), G = g(); if (isNaN(x) || isNaN(y)) return toast('X Y?');
   const p = G.abs ? [r4(x + Z()[0]), r4(y + Z()[1])] : [r4(G.ref[0] + x), r4(G.ref[1] + y)];
   if (S.pickFor) return pickDone(p);
   if (G.tool === 'sel') return toast('Pick a tool');
@@ -121,33 +219,65 @@ function typed() {
 export function bind() {
   const s = $('#gsvg'); if (!s) return; const P = new Map(); let st = null, moved = false, pin = null;
   const loc = e => { const r = s.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * HH / r.height]; };
-  s.addEventListener('pointerdown', e => { s.setPointerCapture?.(e.pointerId); P.set(e.pointerId, loc(e)); const v = g().view; if (P.size === 1) { moved = false; st = { p: loc(e), x: v.x, y: v.y }; } else if (P.size === 2) { const [a, b] = [...P.values()]; pin = { d: dist(a, b), k: v.k }; moved = true; } });
-  s.addEventListener('pointermove', e => { if (!P.has(e.pointerId)) return; P.set(e.pointerId, loc(e)); const v = g().view; if (P.size === 1 && st) { const p = loc(e), dx = p[0] - st.p[0], dy = p[1] - st.p[1]; if (Math.hypot(dx, dy) > 6) moved = true; if (moved) { v.x = st.x - dx / v.k; v.y = st.y + dy / v.k; s.innerHTML = svgInner(); } } else if (P.size === 2 && pin) { const [a, b] = [...P.values()]; v.k = Math.max(8, Math.min(2000, pin.k * dist(a, b) / pin.d)); s.innerHTML = svgInner(); } });
-  const up = e => { if (!P.has(e.pointerId)) return; if (P.size === 1 && !moved) { const p = loc(e), v = g().view; tap([v.x + (p[0] - W / 2) / v.k, v.y - (p[1] - HH / 2) / v.k]); } P.delete(e.pointerId); if (!P.size) { st = null; pin = null; save(); } };
-  s.addEventListener('pointerup', up); s.addEventListener('pointercancel', e => { P.delete(e.pointerId); moved = true; });
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], G = g();
+  // One finger or left mouse: pan (or drag a selection window in Window mode). Two fingers: pinch zoom and pan. Middle mouse always pans.
+  s.addEventListener('pointerdown', e => {
+    s.setPointerCapture?.(e.pointerId); P.set(e.pointerId, loc(e)); const v = G.view;
+    if (P.size === 1) { moved = false; st = { p: loc(e), x: v.x, y: v.y, win: G.tool === 'sel' && G.smode === 'win' && e.button !== 1 && !S.pickFor }; }
+    else if (P.size === 2) { const [a, b] = [...P.values()]; pin = { d: dist(a, b) || 1, k: v.k, m: mid(a, b), x: v.x, y: v.y }; moved = true; st = null; G.win = null; }
+  });
+  s.addEventListener('pointermove', e => {
+    if (!P.has(e.pointerId)) return; P.set(e.pointerId, loc(e)); const v = G.view;
+    if (P.size === 1 && st) {
+      const p = loc(e), dx = p[0] - st.p[0], dy = p[1] - st.p[1]; if (Math.hypot(dx, dy) > 6) moved = true;
+      if (moved) { if (st.win) G.win = [st.p, p]; else { v.x = st.x - dx / v.k; v.y = st.y + dy / v.k; } s.innerHTML = svgInner(); }
+    } else if (P.size === 2 && pin) {
+      const [a, b] = [...P.values()], m = mid(a, b), wx = pin.x + (pin.m[0] - W / 2) / pin.k, wy = pin.y - (pin.m[1] - HH / 2) / pin.k;
+      v.k = Math.max(8, Math.min(2000, pin.k * dist(a, b) / pin.d)); v.x = wx - (m[0] - W / 2) / v.k; v.y = wy + (m[1] - HH / 2) / v.k; s.innerHTML = svgInner();
+    }
+  });
+  const toW = p => { const v = G.view; return [v.x + (p[0] - W / 2) / v.k, v.y - (p[1] - HH / 2) / v.k]; };
+  const up = e => {
+    if (!P.has(e.pointerId)) return;
+    if (P.size === 1 && !moved) tap(toW(loc(e)), e.pointerType);
+    else if (P.size === 1 && st?.win && G.win) { const [a, b] = G.win; G.win = null; winSel(toW(a), toW(b), b[0] < a[0]); }
+    P.delete(e.pointerId); if (!P.size) { st = null; pin = null; save(); }
+  };
+  s.addEventListener('pointerup', up); s.addEventListener('pointercancel', e => { P.delete(e.pointerId); moved = true; if (G.win) { G.win = null; s.innerHTML = svgInner(); } });
   s.addEventListener('wheel', e => { e.preventDefault(); const p = loc(e); zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, p[0], p[1]); s.innerHTML = svgInner(); }, { passive: false });
   const d = $('#dial'); if (d) bindDial(d);
   panel();
 }
-function tap(w) {
-  const G = g();
-  if (S.pickFor) { eatClick(); return pickDone(snap(w, true)); }
+// Tap select, Mastercam style: each tap adds what it hits (the whole shape; the whole chain in Chain and
+// Window modes), a tap on something picked drops it, a tap on nothing clears. Fingers get a wider hit zone.
+function tap(w, ptype = 'mouse') {
+  const G = g(); eatClick(); // the panel can grow or shrink under the finger; the click that follows must not land on a button
+
+  if (S.pickFor) return pickDone(snap(w, true));
   if (G.opick) { const p = snap(w, true); return setZero(p, snapKind); }
   if (G.tool === 'sel') {
-    const i = hit(w, G.ents, 12 / G.view.k); G.selAt = w;
+    const i = hit(w, G.ents, (ptype === 'mouse' ? 10 : 22) / G.view.k); G.selAt = w;
     if (i === null) G.pick = [];
-    else {
-      const e = G.ents[i], multi = G.pick.length && G.pick.every(j => G.ents[j] && (G.ents[j].t === 'pt' || G.ents[j].t === 'circ')) && (e.t === 'pt' || e.t === 'circ');
-      if (G.pick.includes(i)) G.pick = G.pick.filter(j => j !== i);
-      else G.pick = multi ? [...G.pick, i] : [i];
-    }
+    else { const u = unitOf(i), rest = G.pick.filter(j => !u.includes(j)); G.pick = G.pick.includes(i) ? rest : [...rest, ...u.filter(j => j !== i), i]; }
     panel(); draw();
   } else place(snap(w));
+}
+// Window select: left-to-right takes what is fully inside, right-to-left (dashed) also takes what it crosses.
+function winSel(a, b, cross) {
+  const G = g(), x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+  const inB = p => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1, step = Math.max(1e-3, Math.min(x1 - x0, y1 - y0) / 6);
+  const got = [];
+  G.ents.forEach((e, i) => { const pts = e.t === 'pt' ? [e.p] : sample([e], step); if (cross ? pts.some(inB) : pts.every(inB)) got.push(i); });
+  const s = new Set(G.pick); got.forEach(i => groupOf(G.ents, i).forEach(j => s.add(j)));
+  G.pick = [...s]; if (!got.length) toast('None inside');
+  panel(); draw();
 }
 // The page changes on pointerup; drop the click that follows so it can't hit the new page.
 function eatClick() {
   const f = e => { e.stopPropagation(); e.preventDefault(); };
-  addEventListener('click', f, { capture: true, once: true }); setTimeout(() => removeEventListener('click', f, { capture: true }), 500);
+  // Chrome sends no click at all when the tapped element was redrawn, so a new press also ends the wait.
+  const off = () => { removeEventListener('click', f, { capture: true }); removeEventListener('pointerdown', off, { capture: true }); };
+  addEventListener('click', f, { capture: true, once: true }); addEventListener('pointerdown', off, { capture: true }); setTimeout(off, 500);
 }
 // Pick a point on the drawing for a toolpath field; stored on the toolpath layer.
 function pickDone(p) {
@@ -158,15 +288,19 @@ function pickDone(p) {
 }
 
 export function gridHTML(kind) {
-  const G = g(), tl = [['sel', 'Select'], ['line', 'Line'], ['arc', 'Arc'], ['circ', 'Circle'], ['pt', 'Point'], ['pat', 'Pattern']];
+  const G = g(), tl = [['sel', 'Select'], ['shape', 'Shape'], ['line', 'Line'], ['arc', 'Arc'], ['circ', 'Circle'], ['pt', 'Point'], ['pat', 'Pattern']];
+  if (G.snap.mid === undefined) G.snap.mid = true;
+  const sm = G.smode || 'chain', k = G.sk || 'rect';
+  const mode = kind === 'print' || S.pickFor ? '' : G.tool === 'sel' ? `<div class="chips"><div class="seg sm">${[['one', 'One'], ['chain', 'Chain'], ['win', 'Window']].map(([q, l]) => `<button data-gact="sm-${q}" class="${sm === q ? 'on' : ''}">${l}</button>`).join('')}</div></div>`
+    : G.tool === 'shape' && !G.shp ? `<div class="chips"><span class="tag in">${KINDS[k].l} · ${AN_L[shd(k).an]}</span></div>` : '';
   const top = S.pickFor ? `<div class="chips"><span class="tag in">Pick ${esc(S.pickFor.label)}</span><button class="chip" data-gact="unpick">Cancel</button></div>`
     : kind === 'print' ? `<div class="chips"><button class="chip" data-gact="dxf">DXF</button>${hasAI() ? '<button class="chip" data-ai="read">AI read</button>' : ''}<button class="chip" data-go="manual">Draw</button><button class="chip" data-gact="fit">Fit</button></div>`
-      : `<div class="chips"><div class="seg lay"><button data-glay="part" class="${G.layer === 'part' ? 'on' : ''}">Part</button><button data-glay="tp" class="${G.layer === 'tp' ? 'on' : ''}">Path</button><button data-glay="stock" class="${G.layer === 'stock' ? 'on' : ''}">Stock</button></div></div><div class="chips gtools">${tl.map(([k, l]) => `<button class="chip${G.tool === k ? ' on' : ''}" data-gt="${k}">${l}</button>`).join('')}</div>`;
-  const tools = kind === 'print' || S.pickFor ? '' : `<div class="chips"><button class="chip" data-gact="grid">Grid ${fx(G.gs)}</button>${[['grid', 'Snap grid'], ['ends', 'Ends'], ['cen', 'Centers']].map(([k, l]) => `<button class="chip${G.snap[k] ? ' on' : ''}" data-gs="${k}">${l}</button>`).join('')}</div>
-  <div class="chips"><button class="chip" data-gact="end">End</button><button class="chip" data-gact="undo">Undo</button><button class="chip" data-gact="clear">Clear</button><button class="chip" data-gact="check">Check</button><button class="chip" data-gact="dxf">DXF</button></div>`;
-  return `${top}
+      : `<div class="chips"><div class="seg lay"><button data-glay="part" class="${G.layer === 'part' ? 'on' : ''}">Part</button><button data-glay="tp" class="${G.layer === 'tp' ? 'on' : ''}">Path</button><button data-glay="stock" class="${G.layer === 'stock' ? 'on' : ''}">Stock</button></div></div><div class="chips gtools">${tl.map(([q, l]) => `<button class="chip${(G.shp ? q === 'shape' : G.tool === q) ? ' on' : ''}" data-gt="${q}">${l}</button>`).join('')}</div>${mode}`;
+  const tools = kind === 'print' || S.pickFor ? '' : `<div class="chips"><button class="chip" data-gact="grid">Grid ${dv(G.gs)}</button>${[['grid', 'Snap grid'], ['ends', 'Ends'], ['mid', 'Mids'], ['cen', 'Centers']].map(([q, l]) => `<button class="chip${G.snap[q] ? ' on' : ''}" data-gs="${q}">${l}</button>`).join('')}<button class="chip" data-gact="unit">${G.u === 'mm' ? 'mm' : 'in'}</button></div>
+  <div class="chips"><button class="chip" data-gact="end">End</button><button class="chip" data-gact="undo">Undo</button><button class="chip" data-gact="redo">Redo</button><button class="chip" data-gact="clear">Clear</button><button class="chip" data-gact="check">Check</button><button class="chip" data-gact="dxf">DXF</button></div>`;
+  return `${top}${G.shp && kind !== 'print' && !S.pickFor ? sheetHTML() : ''}
   <div class="gwrap"><svg id="gsvg" class="draw grid" viewBox="0 0 ${W} ${HH}" role="img" aria-label="Drawing">${svgInner()}</svg>
-  <div class="gzoom"><button data-gz="in" aria-label="Zoom in">+</button><button data-gz="out" aria-label="Zoom out">&minus;</button><button data-gz="fit">Fit</button></div><span class="gread" id="gread">X ${fx(G.ref[0] - Z()[0])} Y ${fx(G.ref[1] - Z()[1])}</span></div>
+  <div class="gzoom"><button data-gz="in" aria-label="Zoom in">+</button><button data-gz="out" aria-label="Zoom out">&minus;</button><button data-gz="fit">Fit</button></div><span class="gread" id="gread">X ${dv(G.ref[0] - Z()[0])} Y ${dv(G.ref[1] - Z()[1])}</span></div>
   <div class="gentry"><div class="seg"><button data-gabs="1" class="${G.abs ? 'on' : ''}">Abs</button><button data-gabs="0" class="${G.abs ? '' : 'on'}">Inc</button></div>
   <input id="gx" placeholder="X" inputmode="decimal" aria-label="X"><input id="gy" placeholder="Y" inputmode="decimal" aria-label="Y">${G.tool === 'pat' && kind !== 'print' ? `<input id="gcnt" data-gv="cnt" inputmode="numeric" aria-label="Count" value="${esc(G.cnt)}">` : '<span></span>'}<button class="chip on" data-gact="add">Add</button></div>
   ${tools}
@@ -201,7 +335,14 @@ export function click(d) {
   if (d.oc !== undefined || d.om || d.oact) return oClick(d);
   if (d.sact || d.sdel !== undefined || d.sop !== undefined) return sClick(d);
   if (d.glay) { G.layer = d.glay; if (G.tool === 'sel') G.tool = 'pt'; return render(); }
-  if (d.gt) { G.tool = d.gt; G.pend = []; if (['sel', 'pt', 'circ', 'pat'].includes(d.gt)) { G.last = null; G.start = null; } if (d.gt !== 'sel') G.pick = []; return render(); }
+  if (d.gt === 'shape') { G.shp = 1; G.pend = []; G.last = null; G.start = null; return render(); }
+  if (d.gsk) { G.sk = d.gsk; return render(); }
+  if (d.gan) { shd(G.sk || 'rect').an = d.gan; G.sk = G.sk || 'rect'; G.shp = null; G.tool = 'shape'; G.pick = []; return render(); }
+  if (d.gact === 'shut') { G.shp = null; return render(); }
+  if (d.gact?.startsWith('sm-')) { G.smode = d.gact.slice(3); return render(); }
+  if (d.gact === 'unit') { const j = Math.max(0, GS().indexOf(G.gs)); G.u = G.u === 'mm' ? 'in' : 'mm'; G.gs = GS()[j]; save(); return render(); }
+  if (d.gact === 'redo') { if (!G.redo?.length) return toast('Nothing to redo'); G.undo.push(JSON.stringify(G.ents)); G.ents = JSON.parse(G.redo.pop()); G.pick = []; G.chk = null; G.res = null; panel(); return draw(); }
+  if (d.gt) { G.tool = d.gt; G.shp = null; G.pend = []; if (['sel', 'pt', 'circ', 'pat'].includes(d.gt)) { G.last = null; G.start = null; } if (d.gt !== 'sel') G.pick = []; return render(); }
   if (d.gz) { if (d.gz === 'fit') fit(); else zoom(d.gz === 'in' ? 1.5 : 1 / 1.5); return draw(); }
   if (d.gabs) { G.abs = d.gabs === '1'; return render(); }
   if (d.gs) { G.snap[d.gs] = !G.snap[d.gs]; return render(); }
@@ -212,9 +353,9 @@ export function click(d) {
   if (a === 'dxf') return importDxf();
   if (a === 'unpick') { const t = S.pickFor.tp; S.pickFor = null; return go('tp-' + t); }
   if (a === 'off') { G.opanel = !G.opanel; if (!G.opanel) { G.omode = null; G.opick = false; } return render(); }
-  if (a === 'grid') { G.gs = GS[(GS.indexOf(G.gs) + 1) % GS.length]; return render(); }
+  if (a === 'grid') { const L = GS(); G.gs = L[(L.indexOf(G.gs) + 1) % L.length]; return render(); }
   if (a === 'end') { G.last = null; G.start = null; G.pend = []; return draw(); }
-  if (a === 'undo') { if (!G.undo.length) return toast('Nothing to undo'); G.ents = JSON.parse(G.undo.pop()); G.pick = []; G.chk = null; G.res = null; G.last = null; G.start = null; G.pend = []; panel(); return draw(); }
+  if (a === 'undo') { const cur = JSON.stringify(G.ents); while (G.undo.length && G.undo[G.undo.length - 1] === cur) G.undo.pop(); if (!G.undo.length) return toast('Nothing to undo'); (G.redo = G.redo || []).push(JSON.stringify(G.ents)); G.ents = JSON.parse(G.undo.pop()); G.pick = []; G.chk = null; G.res = null; G.last = null; G.start = null; G.pend = []; panel(); return draw(); }
   if (a === 'clear') { if (!G.ents.length) return; push(); G.ents = []; G.pick = []; G.last = null; G.start = null; G.pend = []; panel(); return draw(); }
   if (a === 'check') { const r = analyze(G.ents); G.chk = r; G.res = !r.n ? msg('bad', 'Nothing drawn') : !r.type ? msg('bad', r.open.length ? r.open.length + ' open ends' : 'Mixed shapes') : msg('ok', r.type === 'loop' ? 'Closed' : TN[r.type]); return draw(); }
   if (a === 'paths') {
@@ -225,12 +366,34 @@ export function click(d) {
 }
 export function input(t) {
   const G = g();
-  if (t.dataset.ge !== undefined) { const e = G.ents[sel()], v = parseFloat(t.value); if (e && !isNaN(v)) { const f = EF[e.t][+t.dataset.ge], ax = axisOf(f[0]); f[2](e, ax < 0 ? v : r4(v + Z()[ax])); G.chk = null; G.res = null; draw(); } return true; }
+  if (t.dataset.gsa !== undefined) {
+    const i = sel(), e = G.ents[i]; if (!e?.sh) return true;
+    const f = t.dataset.gsa, s = { ...e.sh }, err = shapeVal(s, f, t.value) || reshape(i, s), m = $('#gerr');
+    if (m) m.textContent = err || '';
+    if (!err) { remember(s); draw(); if (f === 'an' || f === 'flat') panel(); }
+    return true;
+  }
+  if (t.dataset.gsd !== undefined) {
+    const f = t.dataset.gsd, d = shd(G.sk || 'rect'), s = { ...d, k: G.sk || 'rect' };
+    if (!shapeVal(s, f, t.value)) { Object.assign(d, s); delete d.k; save(); const a = $('#anp'); if (a) a.innerHTML = anpSVG(); }
+    return true;
+  }
+  if (t.dataset.ge !== undefined) { const e = G.ents[sel()], f0 = e && EF[e.t][+t.dataset.ge], v = f0 && isAngL(f0[0]) ? parseFloat(t.value) : iv(t.value); if (e && !isNaN(v)) { const f = f0, ax = axisOf(f[0]); f[2](e, ax < 0 ? (isAngL(f[0]) ? v : r4(v)) : r4(v + Z()[ax])); G.chk = null; G.res = null; draw(); } return true; }
   if (t.dataset.oang) { const v = parseFloat(t.value); if (!isNaN(v) && v >= 0 && v <= 360) setAng(v); return true; }
   if (t.dataset.gv) { G[t.dataset.gv] = t.value; save(); return true; }
 }
 export const enterKey = t => (t.id === 'gx' || t.id === 'gy') && (typed(), true);
-export const focusEdit = t => t.dataset?.ge !== undefined && push();
+export const focusEdit = t => (t.dataset?.ge !== undefined || t.dataset?.gsa !== undefined) && push();
+// Laptop keys on the drawing: Esc closes the shapes sheet, Delete removes the pick, Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo.
+export function key(e) {
+  if (!$('#gsvg') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable) return false;
+  const G = g(), c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (e.key === 'Escape' && G.shp) { G.shp = null; render(); return true; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && G.pick.length && !c) { helper('del'); return true; }
+  if (c && k === 'z' && !e.shiftKey) { click({ gact: 'undo' }); return true; }
+  if (c && (k === 'y' || (k === 'z' && e.shiftKey))) { click({ gact: 'redo' }); return true; }
+  return false;
+}
 
 // ---------- offsets and dial ----------
 function setZero(p, feat) {
@@ -267,7 +430,7 @@ function oClick(d) {
   if (d.oc !== undefined) { G.oc = +d.oc; G.res = null; G.chk = null; return render(); }
   if (d.om) { G.omode = G.omode === d.om ? null : d.om; G.opick = false; if (d.om === 'new') G.onew = OFFN.find(n => !G.offs.some(o => o.n === n)) || 'G59'; return render(); }
   if (d.oact === 'tap') { G.opick = !G.opick; return render(); }
-  if (d.oact === 'set') { const x = parseFloat($('#ox').value), y = parseFloat($('#oy').value); if (isNaN(x) || isNaN(y)) return toast('X Y?'); return setZero(typedZero(G.offs[G.oc], x, y), 'Typed point'); }
+  if (d.oact === 'set') { const x = iv($('#ox').value), y = iv($('#oy').value); if (isNaN(x) || isNaN(y)) return toast('X Y?'); return setZero(typedZero(G.offs[G.oc], x, y), 'Typed point'); }
 }
 
 // ---------- setup sheet ----------

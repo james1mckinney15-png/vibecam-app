@@ -7,8 +7,8 @@ export const fx = v => String(+(+v).toFixed(4));
 const KEY = 'vibecad.state.v1', CFG = 'vibecad.cfg.v1';
 export const G0 = () => ({
   ents: [], tool: 'sel', layer: 'part', last: null, start: null, pend: [], ref: [0, 0], abs: true,
-  snap: { grid: true, ends: true, cen: true }, gs: 0.25, view: { x: 1.5, y: 1, k: 60 }, pick: [], selAt: null,
-  size: 0.125, ang: 90, cnt: 6, chk: null, res: null, undo: [],
+  snap: { grid: true, ends: true, mid: true, cen: true }, gs: 0.25, view: { x: 1.5, y: 1, k: 60 }, pick: [], selAt: null,
+  size: 0.125, ang: 90, cnt: 6, chk: null, res: null, undo: [], redo: [],
   offs: [{ n: 'G54', p: [0, 0], ang: 0, feat: 'Grid origin' }], oc: 0, omode: null, onew: 'G55', opick: false, opanel: false, showAng: false, ops: [],
 });
 export const S = { mode: null, g: G0(), vals: {}, var: {}, res: {}, open: {}, geo: null, job: null, pickFor: null, tpl: null, jobId: null };
@@ -18,11 +18,11 @@ export const saveCfg = () => localStorage.setItem(CFG, JSON.stringify(cfg));
 export function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (d) { Object.assign(S, d, { job: null, res: {} }); S.g = Object.assign(G0(), d.g || {}); S.g.undo = []; }
+    if (d) { Object.assign(S, d, { job: null, res: {} }); S.g = Object.assign(G0(), d.g || {}); S.g.undo = []; S.g.redo = []; S.g.shp = null; S.g.win = null; }
   } catch { /* fresh start */ }
 }
 let st = null;
-export function save() { clearTimeout(st); st = setTimeout(() => { const { g, job, res, ...rest } = S; localStorage.setItem(KEY, JSON.stringify({ ...rest, g: { ...g, undo: [] } })); }, 150); }
+export function save() { clearTimeout(st); st = setTimeout(() => { const { g, job, res, ...rest } = S; localStorage.setItem(KEY, JSON.stringify({ ...rest, g: { ...g, undo: [], redo: [], win: null } })); }, 150); }
 
 export function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 1800); }
 let R = () => 0;

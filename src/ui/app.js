@@ -132,7 +132,7 @@ nv.addEventListener('pointermove', e => { if (TDN) tabHov(tabAt(e.clientX)); });
 nv.addEventListener('pointerup', e => { if (!TDN) return; const r = TDN.bs[TDN.i]?.dataset.tab; TDN = null; if (!r || offBar(e.clientY)) return draw(); if (location.hash !== '#' + r) buzz(); go(r); });
 nv.addEventListener('pointercancel', () => { TDN = null; draw(); });
 
-const SEL = '[data-go],[data-mode],[data-act],[data-tab],[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-tp],[data-tv],[data-seg],[data-gen],[data-pickf],[data-tpl],[data-tpldel],[data-tact],[data-j],[data-jid],[data-pexp],[data-fdxf],[data-ttype],[data-tool],[data-tdel],[data-cfg],[data-ai]';
+const SEL = '[data-go],[data-mode],[data-act],[data-tab],[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-tp],[data-tv],[data-seg],[data-gen],[data-pickf],[data-tpl],[data-tpldel],[data-tact],[data-j],[data-jid],[data-pexp],[data-fdxf],[data-ttype],[data-tool],[data-tdel],[data-cfg],[data-ai],[data-gsk],[data-gan]';
 document.addEventListener('click', async e => {
   // Only real controls inside the app or the tab bar. <html> carries data-mode for theming, so without the
   // contains() check a tap on empty space matched [data-mode] there and ran "pick mode", which went Home.
@@ -160,6 +160,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && grid.enterKey(e.target)) return e.preventDefault();
+  if (grid.key(e)) return e.preventDefault();
   // Desktop keys: 1-5 pick a tab, Esc goes up one page. Never while typing.
   if (!S.mode || e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable) return;
   const tabs = Object.keys(TABS[S.mode]);

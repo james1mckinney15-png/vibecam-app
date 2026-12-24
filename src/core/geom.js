@@ -13,9 +13,10 @@ export const rotP = (p, c, A) => { const dx = p[0] - c[0], dy = p[1] - c[1]; ret
 
 // Snap a world point. cands from entities (ends, centers), then grid relative to origin z.
 export function snap(w, ents, opt) {
-  const { tol, z = [0, 0], gs = 0.25, grid = true, endsOn = true, cen = true, extra = [] } = opt;
+  const { tol, z = [0, 0], gs = 0.25, grid = true, endsOn = true, cen = true, mid = false, extra = [] } = opt;
   const c = [];
   if (endsOn) { ents.forEach(e => { ends(e).forEach(p => c.push([p, 'end'])); if (e.t === 'pt') c.push([e.p, 'Point']); }); extra.forEach(p => c.push([p, 'Point'])); }
+  if (mid) ents.forEach(e => { if (e.t === 'line') c.push([[r4((e.a[0] + e.b[0]) / 2), r4((e.a[1] + e.b[1]) / 2)], 'Midpoint']); else if (e.t === 'arc') c.push([AP(e.c, e.r, e.a0 + e.sw / 2), 'Midpoint']); });
   if (cen) ents.forEach(e => { if (e.c) c.push([e.c, e.t === 'circ' ? 'Hole center' : 'Arc center']); });
   let best = null, bd = tol, kind = '';
   c.forEach(([p, k]) => { const d = dist(p, w); if (d < bd) { bd = d; best = p; kind = k; } });
