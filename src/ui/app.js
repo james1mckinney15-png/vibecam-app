@@ -113,19 +113,30 @@ const swap = () => { draw(); document.querySelectorAll('#app > .pt, #app > main,
 addEventListener('hashchange', swap);
 const buzz = () => { try { navigator.vibrate?.(8); } catch { /* no haptics */ } };
 
-// Bottom bar: press and slide to a tab, lift to go.
+// Bottom bar: press a tab and slide to another, lift to go.
+// Only a press that starts on a tab button counts: the bar's edges, gaps and bottom strip do nothing
+// (they used to snap to the nearest tab, so a stray tap at the left edge went Home).
+// Sliding over a gap keeps the last tab; lifting well off the bar cancels.
 let TDN = null;
 const nv = $('#nav');
-const tabAt = x => { const r = TDN.rects; const i = r.findIndex(b => x >= b.left && x < b.right); return i < 0 ? (x < r[0].left ? 0 : r.length - 1) : i; };
+const tabAt = x => { const r = TDN.rects; const i = r.findIndex(b => x >= b.left && x < b.right); return i < 0 ? (x < r[0].left ? 0 : x >= r[r.length - 1].right ? r.length - 1 : TDN.i) : i; };
 const tabHov = i => { if (i === TDN.i) return; TDN.i = i; TDN.bs.forEach((b, j) => b.classList.toggle('on', j === i)); };
-nv.addEventListener('pointerdown', e => { const bs = [...nv.querySelectorAll('button')]; if (!bs.length) return; e.preventDefault(); nv.setPointerCapture?.(e.pointerId); TDN = { bs, rects: bs.map(b => b.getBoundingClientRect()), i: null }; tabHov(tabAt(e.clientX)); });
+const offBar = y => { const r = nv.getBoundingClientRect(); return y < r.top - 40; };
+nv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const hitB = e.target.closest?.('nav button'); if (!hitB) return;
+  const bs = [...nv.querySelectorAll('button')]; if (!bs.length) return;
+  nv.setPointerCapture?.(e.pointerId); TDN = { bs, rects: bs.map(b => b.getBoundingClientRect()), i: null }; tabHov(bs.indexOf(hitB));
+});
 nv.addEventListener('pointermove', e => { if (TDN) tabHov(tabAt(e.clientX)); });
-nv.addEventListener('pointerup', () => { if (!TDN) return; const r = TDN.bs[TDN.i].dataset.tab; TDN = null; if (location.hash !== '#' + r) buzz(); go(r); });
+nv.addEventListener('pointerup', e => { if (!TDN) return; const r = TDN.bs[TDN.i]?.dataset.tab; TDN = null; if (!r || offBar(e.clientY)) return draw(); if (location.hash !== '#' + r) buzz(); go(r); });
 nv.addEventListener('pointercancel', () => { TDN = null; draw(); });
 
 const SEL = '[data-go],[data-mode],[data-act],[data-tab],[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-tp],[data-tv],[data-seg],[data-gen],[data-pickf],[data-tpl],[data-tpldel],[data-tact],[data-j],[data-jid],[data-pexp],[data-fdxf],[data-ttype],[data-tool],[data-tdel],[data-cfg],[data-ai]';
 document.addEventListener('click', async e => {
-  const b = e.target.closest(SEL); if (!b) return;
+  // Only real controls inside the app or the tab bar. <html> carries data-mode for theming, so without the
+  // contains() check a tap on empty space matched [data-mode] there and ran "pick mode", which went Home.
+  const b = e.target.closest(SEL); if (!b || !($('#app').contains(b) || $('#nav').contains(b))) return;
   const d = b.dataset;
   try {
     if (d.tab) { if (e.detail === 0) go(d.tab); return; }
