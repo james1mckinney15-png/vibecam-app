@@ -78,7 +78,7 @@ const V = {
   jobnew: () => jobs.newHTML(),
   more: () => rows((S.mode === 'mz' ? [['jobs', 'Jobs'], ['tools', 'Tools'], ['settings', 'Settings']] : [['tpl', 'Templates'], ['tools', 'Tools'], ['settings', 'Settings'], ['finders', 'Finders']]).map(([r, l]) => row(`data-go="${r}"`, l, '&rsaquo;'))),
   tools: toolsHTML,
-  settings: () => settingsHTML() + ai.settingsHTML(),
+  settings: () => settingsHTML() + ai.settingsHTML() + '<p style="margin:14px 20px 4px;font-size:12px;opacity:.6">Version <span data-app-version></span></p>',
   airead: ai.readHTML,
   finders: () => rows([row('data-act="soon" data-what="Material Finder"', 'Material Finder'), row('data-act="soon" data-what="Tool Finder"', 'Tool Finder')]),
   units: () => msg('bad', 'Mazatrol units wait on the saved program format from the control') + rows(['Face', 'Pocket', 'Line', 'Point (drill)'].map(l => row(`data-act="soon" data-what="${l}"`, l))),
