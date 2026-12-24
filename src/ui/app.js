@@ -88,6 +88,7 @@ const V = {
 function draw() {
   const app = $('#app'), nav = $('#nav');
   document.documentElement.dataset.mode = S.mode || '';
+  THEME.content = S.mode ? MODES[S.mode].c : '#ffffff';
   if (!S.mode) {
     app.innerHTML = `<div class="start"><h1>VibeCad</h1>${Object.entries(MODES).reverse().map(([k, m]) => `<button data-mode="${k}" style="background:${m.c}">${m.n}</button>`).join('')}</div>`;
     nav.innerHTML = ''; nav.style.display = 'none'; return save();
@@ -105,7 +106,12 @@ function draw() {
   save();
 }
 setRender(draw);
-addEventListener('hashchange', draw);
+const THEME = document.querySelector('meta[name=theme-color]');
+// Screen changes: the new page slides in. Only on a real page change; in-page re-renders make fresh elements without the class.
+// (View Transitions were tried: they swallow taps while they run.)
+const swap = () => { draw(); document.querySelectorAll('#app > .pt, #app > main, #app > .start').forEach(e => e.classList.add('enter')); };
+addEventListener('hashchange', swap);
+const buzz = () => { try { navigator.vibrate?.(8); } catch { /* no haptics */ } };
 
 // Bottom bar: press and slide to a tab, lift to go.
 let TDN = null;
@@ -114,7 +120,7 @@ const tabAt = x => { const r = TDN.rects; const i = r.findIndex(b => x >= b.left
 const tabHov = i => { if (i === TDN.i) return; TDN.i = i; TDN.bs.forEach((b, j) => b.classList.toggle('on', j === i)); };
 nv.addEventListener('pointerdown', e => { const bs = [...nv.querySelectorAll('button')]; if (!bs.length) return; e.preventDefault(); nv.setPointerCapture?.(e.pointerId); TDN = { bs, rects: bs.map(b => b.getBoundingClientRect()), i: null }; tabHov(tabAt(e.clientX)); });
 nv.addEventListener('pointermove', e => { if (TDN) tabHov(tabAt(e.clientX)); });
-nv.addEventListener('pointerup', () => { if (!TDN) return; const r = TDN.bs[TDN.i].dataset.tab; TDN = null; go(r); });
+nv.addEventListener('pointerup', () => { if (!TDN) return; const r = TDN.bs[TDN.i].dataset.tab; TDN = null; if (location.hash !== '#' + r) buzz(); go(r); });
 nv.addEventListener('pointercancel', () => { TDN = null; draw(); });
 
 const SEL = '[data-go],[data-mode],[data-act],[data-tab],[data-gt],[data-gz],[data-gabs],[data-gs],[data-gh],[data-gact],[data-glay],[data-oc],[data-om],[data-oact],[data-sact],[data-sdel],[data-sop],[data-tp],[data-tv],[data-seg],[data-gen],[data-pickf],[data-tpl],[data-tpldel],[data-tact],[data-j],[data-jid],[data-pexp],[data-fdxf],[data-ttype],[data-tool],[data-tdel],[data-cfg],[data-ai]';
@@ -123,8 +129,8 @@ document.addEventListener('click', async e => {
   const d = b.dataset;
   try {
     if (d.tab) { if (e.detail === 0) go(d.tab); return; }
-    if (d.mode) { S.mode = d.mode; return go('home'); }
-    if (d.act === 'switch') { S.mode = null; return draw(); }
+    if (d.mode) { S.mode = d.mode; buzz(); if (location.hash === '#home') { swap(); return scrollTo(0, 0); } return go('home'); }
+    if (d.act === 'switch') { S.mode = null; return swap(); }
     if (d.act === 'soon') return toast(`${d.what}: not built yet`);
     if (d.go) return go(d.go);
     if (d.ai) return await ai.click(d);
@@ -141,11 +147,27 @@ document.addEventListener('input', e => {
   if (ai.input(t) || toolInput(t) || jobs.input(t) || paths.input(t)) return;
   grid.input(t);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && grid.enterKey(e.target)) e.preventDefault(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && grid.enterKey(e.target)) return e.preventDefault();
+  // Desktop keys: 1-5 pick a tab, Esc goes up one page. Never while typing.
+  if (!S.mode || e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+  const tabs = Object.keys(TABS[S.mode]);
+  if (/^[1-5]$/.test(e.key) && tabs[e.key - 1]) { e.preventDefault(); return go(tabs[e.key - 1]); }
+  if (e.key === 'Escape') { const h = (location.hash || '#home').slice(1), up = h.startsWith('tp-') ? 'paths' : PARENT[h]; if (up) { e.preventDefault(); go(up); } }
+});
 document.addEventListener('focusin', e => grid.focusEdit(e.target));
 document.addEventListener('touchstart', () => {}, { passive: true });
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // A new version took over: reload quietly the next time the app is out of sight on a page with no work open,
+  // so it is current when he comes back. Pages with work in progress wait for a later chance (or the next launch).
+  const had = !!navigator.serviceWorker.controller, IDLE = ['', 'home', 'more', 'jobs', 'paths', 'progs', 'units'];
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) return;
+    document.addEventListener('visibilitychange', () => { if (document.hidden && (!S.mode || IDLE.includes((location.hash || '#home').slice(1)))) { save(); setTimeout(() => location.reload(), 200); } });
+  });
+}
 
 load();
 (async () => {

@@ -6,6 +6,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/figtree-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/figtree-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/figtree-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/figtree-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="src/ui/util.js"><link rel="modulepreload" href="src/ui/grid.js"><link rel="modulepreload" href="src/ui/paths.js"><link rel="modulepreload" href="src/ui/jobs.js"><link rel="modulepreload" href="src/ui/ai.js">
+<link rel="modulepreload" href="src/core/geom.js"><link rel="modulepreload" href="src/core/haas.js"><link rel="modulepreload" href="src/core/toolpaths.js"><link rel="modulepreload" href="src/core/pocket.js"><link rel="modulepreload" href="src/core/macrosim.js">
 <style>
 @font-face{font-family:Figtree;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/figtree-latin-400-normal.woff2) format('woff2')}
 @font-face{font-family:Figtree;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/figtree-latin-600-normal.woff2) format('woff2')}
@@ -89,6 +95,24 @@ pre.prog{margin:14px 20px 0;padding:12px 14px;background:var(--zone);border-radi
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 20px}.two .btn{width:100%;margin:14px 0}
 textarea{font:16px Figtree,sans-serif;width:100%;padding:8px 10px;border:1px solid #d5d8dd;border-radius:8px;min-height:80px}
 .empty{margin:14px 20px;color:var(--mute)}
+/* Native feel: no page bounce or pull-to-refresh, no tap flash, no long-press select on controls, no double-tap zoom wait */
+html{background:#f4f5f7;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{overscroll-behavior:none;-webkit-font-smoothing:antialiased}
+button,nav,header,.tile,.row,.chip,.seg,.pill,.tag,.gwrap,label,svg text,.toast{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+button,select,input,label{touch-action:manipulation}
+img,svg{-webkit-user-drag:none}
+pre.prog,pre.hdr,.gtools{overscroll-behavior:contain}
+pre.prog,pre.hdr,.gtools,textarea{scrollbar-width:thin;scrollbar-color:#c3c7ce transparent}
+input,select,textarea{transition:border-color .12s,box-shadow .12s;accent-color:var(--side)}
+input:focus,select:focus,textarea:focus{outline:0;border-color:var(--side);box-shadow:0 0 0 3px color-mix(in srgb,var(--side) 22%,transparent)}
+@media(hover:hover){.tile:hover,.chip:not(.on):hover,.btn:hover,.row:hover,.gzoom button:hover{background:#e4e7eb}nav button:not(.on):hover{color:var(--ink)}.pill:hover{background:#ffffff1f}}
+.start button:active{transform:scale(.97)}
+.toast{transform:translate(-50%,10px) scale(.96);transition:opacity .18s,transform .22s cubic-bezier(.2,.9,.3,1.2)}
+.toast.show{transform:translate(-50%,0) scale(1)}
+/* Screen changes: the new page slides up and fades in (transform/opacity only, taps never blocked); header and tab bar hold still */
+.enter{animation:pg-in .18s cubic-bezier(.2,.8,.2,1) both}
+@keyframes pg-in{from{opacity:0;transform:translateY(10px)}}
+@media(prefers-reduced-motion:reduce){.enter{animation:none}}
 </style></head><body>
 <div id="app"></div><nav id="nav"></nav><div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/dxf-parser.js"></script>
