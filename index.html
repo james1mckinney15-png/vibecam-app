@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#3b3f46">
-<meta name="app-version" content="vibecam-v14">
+<meta name="app-version" content="vibecam-v15">
 <title>VibeCam</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -42,9 +42,25 @@ header h1{font-size:26px;font-weight:800;letter-spacing:.2px}
 .row{display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 16px;min-height:52px;border-radius:12px;text-align:start;font-weight:600}
 .row i{font-style:normal;color:var(--mute)}
 .row.kid{margin-left:22px;width:calc(100% - 22px);font-weight:500}
-nav{position:fixed;bottom:0;left:0;right:0;max-width:520px;margin:0 auto;display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none}
-nav button{flex:1 1 0;min-width:0;padding:0 2px;min-height:48px;border-radius:12px;font-size:11.5px;font-weight:600;color:var(--mute);transition:flex-grow .18s ease,font-size .18s ease,background .18s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-nav button.on{flex-grow:1.5;background:var(--zone);box-shadow:var(--sh);color:var(--ink);font-size:16px;font-weight:700}
+nav{position:fixed;bottom:0;left:0;right:0;max-width:520px;margin:0 auto;display:flex;gap:2px;padding:4px 6px calc(4px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none}
+nav button{flex:1 1 0;min-width:0;padding:4px 2px;min-height:56px;border-radius:12px;font-size:12px;font-weight:600;color:var(--mute);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;transition:color .15s,background .15s;white-space:nowrap}
+nav button .ic{width:24px;height:24px;flex:none}nav button span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+nav button.on{color:var(--side);font-weight:800}
+nav button.wonly{display:none}
+/* Header: VibeCam, Mazatrol | Macros toggle (active one white, mode color text), More */
+header{gap:8px}
+.mtog{display:flex;margin-left:auto;border:1.5px solid #ffffffb0;border-radius:999px;padding:2px;flex:none}
+.mtog button{min-height:44px;padding:0 13px;border-radius:999px;font-size:14px;font-weight:700;color:#fff;white-space:nowrap}
+.mtog button.on{background:#fff;color:var(--side)}
+.hmore{display:grid;place-items:center;width:48px;height:48px;border-radius:999px;color:#fff;flex:none;margin-right:-8px}.hmore .ic{width:24px;height:24px}.hmore.on{background:#ffffff2e}
+/* Home: Recent rows and the New job button */
+.rcl{gap:0;margin:8px 12px}
+.row.rc{justify-content:flex-start;gap:14px;min-height:64px;padding:8px;background:none;box-shadow:none;border-radius:12px}
+.row.rc+.row.rc{border-top:1px solid var(--line);border-radius:0}
+.ri{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;flex:none;background:color-mix(in srgb,var(--side) 12%,#fff);color:var(--side)}.ri .ic{width:22px;height:22px}
+.rt{display:grid;gap:2px;min-width:0;text-align:start}.rt b{font-size:16px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rt i{font-style:normal;font-size:14px;font-weight:500;color:var(--mute)}
+.fab{position:fixed;right:max(18px,calc(50vw - 260px + 18px));bottom:calc(80px + env(safe-area-inset-bottom));z-index:10;display:grid;place-items:center;width:60px;height:60px;border-radius:50%;background:var(--side);color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.28),0 1px 3px rgba(0,0,0,.2);transition:transform .08s}
+.fab .ic{width:28px;height:28px;stroke-width:2.6}.fab:active{transform:scale(.93)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;padding:14px 20px 0}
 .chip{border-radius:999px;padding:0 16px;font-size:14px;font-weight:600;min-height:40px}
 .chip.on{background:var(--blue);color:#fff}
@@ -120,7 +136,7 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--side);box-s
 @keyframes pg-in{from{opacity:0;transform:translateY(10px)}}
 @media(prefers-reduced-motion:reduce){.enter{animation:none}}
 /* Draw and Print: the page is the drawing. Canvas fills the screen, icon toolbar on the thumb side, no page scroll. */
-body.cadp #app{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-bottom:calc(64px + env(safe-area-inset-bottom));min-height:0;overflow:hidden}
+body.cadp #app{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-bottom:calc(65px + env(safe-area-inset-bottom));min-height:0;overflow:hidden}
 body.cadp #app>main{flex:1;min-height:0;display:flex;flex-direction:column}
 body.cadp #app>.pt{display:none}
 body.cadp header{padding:8px 14px;padding-top:max(8px,env(safe-area-inset-top))}body.cadp header h1{font-size:20px}body.cadp .pill{min-height:36px;padding:6px 12px}
@@ -155,7 +171,9 @@ body.cadp .toast{bottom:auto;top:64px}
 /* Wide screens (PC): tabs down the left, toolbar left, canvas middle, job, entry and properties docked right. */
 @media(min-width:900px){
   nav{top:0;bottom:0;right:auto;width:200px;max-width:none;margin:0;flex-direction:column;justify-content:flex-start;padding:16px 12px;border-top:0;border-right:1px solid var(--line)}
-  nav button{flex:none;min-height:48px;font-size:15px;text-align:start;padding:0 14px}nav button.on{flex-grow:0;font-size:16px}
+  nav button{flex:none;min-height:48px;font-size:15px;text-align:start;padding:0 14px;flex-direction:row;justify-content:flex-start;gap:12px}nav button .ic{width:20px;height:20px}
+  nav button.on{background:color-mix(in srgb,var(--side) 10%,#fff);font-size:16px}nav button.wonly{display:flex}
+  .hmore{display:none}.fab{right:28px;bottom:28px}.rcl{max-width:640px;margin:8px 20px}
   #app{margin-left:200px;max-width:none;padding-bottom:24px}
   #app>main,#app>.pt{max-width:880px}.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
   body.cadp #app{padding-bottom:0}body.cadp #app>main{max-width:none}

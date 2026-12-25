@@ -39,6 +39,11 @@ const P = {
   path: '<path d="M4 18c4 0 4-12 8-12s4 12 8 12" stroke-dasharray="3 2.5"/>',
   stock: '<rect x="3" y="5" width="18" height="14" stroke-dasharray="2 3"/>',
   job: '<rect x="3" y="7" width="18" height="13" rx="1.5"/><path d="M9 7V4h6v3"/>',
+  home: '<path d="M4 11l8-7 8 7" stroke-linejoin="round"/><path d="M6 10v10h12V10" stroke-linejoin="round"/>',
+  print: '<path d="M14 3H6v18h12V7z" stroke-linejoin="round"/><path d="M14 3v4h4M9 12h6M9 16h4"/>',
+  units: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+  prog: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
 };
 export const ic = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${P[k] || ''}</svg>`;
 // One icon button. a = data attributes, tip = 1-2 word name shown on tap, grp = opens choices.

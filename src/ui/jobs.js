@@ -49,6 +49,7 @@ export const putJob = j => { j.updated = Date.now(); return tx('readwrite', s =>
 export async function removeJob(id) { await tx('readwrite', s => s.delete(id)); const r = (await kvGet('removed')) || []; if (!r.includes(id)) await kvSet('removed', [...r, id]); }
 
 let list = [], q = '', draft = null, dimT = 0;
+export const jobList = () => list;
 export async function refresh() { list = (await allJobs()).sort((a, b) => (b.updated || 0) - (a.updated || 0)); }
 export async function openJob(id) { S.job = id ? (await getJob(id)) || null : null; S.jobId = S.job?.id || null; save(); }
 export const saveDrawing = j => { j.drawing = { ents: clone(S.g.ents), offs: clone(S.g.offs), oc: S.g.oc, ops: clone(S.g.ops) }; if (j.parts) j.parts[j.cur || 0].drawing = j.drawing; };

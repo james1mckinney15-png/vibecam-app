@@ -6,14 +6,18 @@ import * as jobs from './jobs.js';
 import * as ai from './ai.js';
 import { TP } from '../core/toolpaths.js';
 import { DRILLS } from '../core/haas.js';
+import { toCheck } from '../core/samples.js';
+import { ic } from './icons.js';
 
 const MODES = { mac: { n: 'Macros', c: '#c8102e' }, mz: { n: 'Mazatrol', c: '#c95300' } };
+// Phone: these five sit in the bottom bar, More opens from the header. Laptop: the side menu shows them plus More.
 const TABS = {
-  mac: { home: 'Home', print: 'Print', paths: 'Toolpaths', jobs: 'Jobs', more: 'More' },
-  mz: { home: 'Home', print: 'Print', units: 'Units', progs: 'Programs', more: 'More' },
+  mac: { home: 'Home', print: 'Print', manual: 'Draw', paths: 'Paths', jobs: 'Jobs' },
+  mz: { home: 'Home', print: 'Print', manual: 'Draw', units: 'Units', progs: 'Programs' },
 };
-const PARENT = { manual: 'print', setup: 'print', pick: 'print', tpl: 'paths', job: 'jobs', jobnew: 'jobs', tools: 'more', settings: 'more', finders: 'more', airead: 'print' };
-const TITLE = { manual: 'Draw', setup: 'Setup', pick: 'Toolpaths for shape', tpl: 'Templates', job: 'Job', jobnew: 'New project', tools: 'Tools', settings: 'Settings', finders: 'Finders', jobs: 'Jobs', airead: 'AI read' };
+const TICON = { home: 'home', print: 'print', manual: 'draw', paths: 'path', jobs: 'job', units: 'units', progs: 'prog', more: 'more' };
+const PARENT = { setup: 'print', pick: 'print', tpl: 'paths', job: 'jobs', jobnew: 'jobs', tools: 'more', settings: 'more', finders: 'more', airead: 'print' };
+const TITLE = { home: 'Recent', paths: 'Toolpaths', manual: 'Draw', setup: 'Setup', pick: 'Toolpaths for shape', tpl: 'Templates', job: 'Job', jobnew: 'New project', tools: 'Tools', settings: 'Settings', finders: 'Finders', jobs: 'Jobs', airead: 'AI read' };
 const ALLOW = {
   mac: ['home', 'print', 'manual', 'setup', 'pick', 'paths', 'tpl', 'jobs', 'job', 'jobnew', 'more', 'tools', 'settings', 'finders', 'airead'],
   mz: ['home', 'print', 'manual', 'setup', 'units', 'progs', 'more', 'jobs', 'job', 'jobnew', 'tools', 'settings', 'airead'],
@@ -64,9 +68,47 @@ const settingsHTML = () => `<div class="grp"><div class="fl wide"><label>Control
   <div class="grp"><div class="ghd"><b>Install</b></div><div class="sm">Phone: browser menu, Add to Home screen. PC: install icon in the address bar. Works offline after the first load.</div></div>`;
 
 // ---------- views ----------
-const tile = (r, l) => `<button class="tile" data-go="${r}">${l}</button>`;
+// ---------- recent (Home) ----------
+// Jobs and toolpath programs he opened, newest first. Kept in cfg.recent as { k: 'job' | 'tp', id, t }.
+const RMAX = 8;
+function touchRecent(k, id) {
+  const r = (cfg.recent || []).filter(x => !(x.k === k && x.id === id));
+  if (cfg.recent?.[0]?.k === k && cfg.recent[0].id === id) return; // already newest: no write per render
+  r.unshift({ k, id, t: Date.now() }); cfg.recent = r.slice(0, RMAX); saveCfg();
+}
+const dayText = t => {
+  const d = new Date(t), n = new Date(), y = new Date(n); y.setDate(n.getDate() - 1);
+  if (d.toDateString() === n.toDateString()) return 'today';
+  if (d.toDateString() === y.toDateString()) return 'yesterday';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function recentItems() {
+  const js = jobs.jobList(), out = [];
+  for (const x of cfg.recent || []) {
+    if (x.k === 'job') {
+      const j = js.find(j => j.id === x.id); if (!j) continue;
+      const c = toCheck(j);
+      const det = j.parts ? `${plural(j.parts.length, 'part')}, ${c ? c + ' to check' : 'all checked'}` : j.programs?.length ? `${plural(j.programs.length, 'program')}, ${dayText(x.t)}` : `Job, ${dayText(x.t)}`;
+      out.push({ a: `data-jid="${esc(j.id)}"`, i: 'job', n: j.part, d: det });
+    } else if (x.k === 'tp' && S.mode === 'mac') {
+      const t = TP.find(t => t.id === x.id); if (!t) continue;
+      out.push({ a: `data-go="tp-${esc(t.id)}"`, i: 'prog', n: t.n, d: `Program, ${dayText(x.t)}` });
+    }
+  }
+  // First run or nothing opened yet: show the latest jobs so Home is never blank.
+  if (!out.length) for (const j of js.slice(0, 5)) out.push({ a: `data-jid="${esc(j.id)}"`, i: 'job', n: j.part, d: j.company || 'Job' });
+  return out;
+}
+const homeHTML = () => {
+  const it = recentItems();
+  return (it.length ? `<div class="list rcl">${it.map(r => `<button class="row rc" ${r.a}><span class="ri">${ic(r.i)}</span><span class="rt"><b>${esc(r.n)}</b><i>${esc(r.d)}</i></span></button>`).join('')}</div>`
+    : '<p class="empty">Nothing yet. Tap + for a new job.</p>');
+};
+// Outside <main>: main's slide-in animation keeps a transform, which would pin a fixed button to main instead of the screen.
+const fabHTML = () => `<button class="fab" data-go="jobnew" aria-label="New job">${ic('plus')}</button>`;
 const V = {
-  home: () => `${S.job ? `<div class="chips"><button class="chip on" data-go="job">Job: ${esc(S.job.part)}</button></div>` : ''}<div class="tiles">${S.mode === 'mz' ? tile('print', 'Print') + tile('manual', 'Draw') + tile('units', 'Units') + tile('progs', 'Programs') : tile('print', 'Print') + tile('manual', 'Draw') + tile('paths', 'Toolpaths') + tile('jobs', 'Jobs')}</div>`,
+  home: homeHTML,
   print: () => grid.gridHTML('print'),
   manual: () => grid.gridHTML('draw'),
   setup: () => grid.setupHTML(),
@@ -100,10 +142,13 @@ function draw() {
   if (h === 'job' && !S.job) h = 'jobs';
   const tabs = TABS[S.mode], title = tp ? tp.n : TITLE[h] || tabs[h];
   const cad = h === 'print' || h === 'manual'; document.body.classList.toggle('cadp', cad);
-  app.innerHTML = `<header><h1>${MODES[S.mode].n}${cad ? ' · ' + esc(title) : ''}</h1><button class="pill" data-act="switch">Switch</button></header><h2 class="pt">${esc(title)}</h2><main>${tp ? paths.tpHTML(tp.id) : V[h]()}</main>`;
-  if (h === 'print' || h === 'manual') grid.bind();
+  if (h === 'job' && S.job) touchRecent('job', S.job.id); else if (tp) touchRecent('tp', tp.id);
   const on = tp ? 'paths' : S.mode === 'mz' && /^job/.test(h) ? 'more' : PARENT[h] || h;
-  nav.innerHTML = Object.entries(tabs).map(([r, l]) => `<button data-tab="${r}" class="${on === r ? 'on' : ''}">${l}</button>`).join('');
+  // Header: title, Mazatrol | Macros toggle, More (phone only; the laptop side menu has More).
+  const tog = ['mz', 'mac'].map(k => `<button data-mode="${k}" class="${S.mode === k ? 'on' : ''}" aria-pressed="${S.mode === k}">${MODES[k].n}</button>`).join('');
+  app.innerHTML = `<header><h1>VibeCam</h1><div class="mtog" role="group" aria-label="Mode">${tog}</div><button class="hmore${on === 'more' ? ' on' : ''}" data-go="more" aria-label="More">${ic('more')}</button></header><h2 class="pt">${esc(title)}</h2><main>${tp ? paths.tpHTML(tp.id) : V[h]()}</main>${h === 'home' ? fabHTML() : ''}`;
+  if (h === 'print' || h === 'manual') grid.bind();
+  nav.innerHTML = Object.entries({ ...tabs, more: 'More' }).map(([r, l]) => `<button data-tab="${r}" class="${on === r ? 'on' : ''}${r === 'more' ? ' wonly' : ''}">${ic(TICON[r])}<span>${l}</span></button>`).join('');
   save();
 }
 setRender(draw);
@@ -131,7 +176,7 @@ const offBar = (x, y) => { const r = nv.getBoundingClientRect(); return TDN && v
 nv.addEventListener('pointerdown', e => {
   e.preventDefault();
   const hitB = e.target.closest?.('nav button'); if (!hitB) return;
-  const bs = [...nv.querySelectorAll('button')]; if (!bs.length) return;
+  const bs = [...nv.querySelectorAll('button')].filter(b => b.offsetParent); if (!bs.length || !bs.includes(hitB)) return;
   nv.setPointerCapture?.(e.pointerId); TDN = { bs, rects: bs.map(b => b.getBoundingClientRect()), i: null }; tabHov(bs.indexOf(hitB));
 });
 nv.addEventListener('pointermove', e => { if (TDN) tabHov(tabAt(e.clientX, e.clientY)); });
@@ -149,8 +194,13 @@ document.addEventListener('click', async e => {
   if (was && !b.matches(GRID)) { document.querySelectorAll('.fly').forEach(x => x.remove()); document.querySelectorAll('[data-gfly].on').forEach(x => x.classList.remove('on')); }
   try {
     if (d.tab) { if (e.detail === 0) go(d.tab); return; }
-    if (d.mode) { S.mode = d.mode; buzz(); if (location.hash === '#home') { swap(); return scrollTo(0, 0); } return go('home'); }
-    if (d.act === 'switch') { S.mode = null; return swap(); }
+    if (d.mode) {
+      // Header toggle: stay on the same page when the other mode has it (Print, Draw, Jobs, Tools...), else Home.
+      const was = S.mode, h = (location.hash || '#home').slice(1); if (was === d.mode) return;
+      S.mode = d.mode; buzz();
+      if (was && ALLOW[d.mode].includes(h)) return swap();
+      if (location.hash === '#home') { swap(); return scrollTo(0, 0); } return go('home');
+    }
     if (d.act === 'soon') return toast(`${d.what}: not built yet`);
     if (d.go) return go(d.go);
     if (d.ai) return await ai.click(d);
